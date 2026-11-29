@@ -9,6 +9,10 @@ import {
   isLiabilityAccount,
   recalculateAccountBalance,
 } from "@/lib/financial/balances";
+import {
+  assertFundingCoversAmount,
+  resolveSettlePayAmount,
+} from "@/lib/financial/payday-settle-guard";
 import { sessionOption, withTransaction } from "@/lib/with-transaction";
 import type { AccountType } from "@/types";
 
@@ -73,7 +77,13 @@ export async function recordDebtPayment(
 
   const debtCategory = await ensureDebtPaymentCategory(input.userId);
   const payDate = input.date ?? new Date();
-  const amount = Math.min(input.amount, debt.remainingAmount);
+  // Pay amount = envelope/request capped by debt remaining — not claimedCash.
+  const amount = resolveSettlePayAmount({
+    requestedAmount: input.amount,
+    maxPayable: debt.remainingAmount,
+  });
+  // Hard stop against current funding balance (pre-check).
+  assertFundingCoversAmount(account.currentBalance ?? 0, amount);
 
   const result = await withTransaction(async (session) => {
     const freshDebt = await Debt.findOne({
@@ -83,7 +93,15 @@ export async function recordDebtPayment(
     if (!freshDebt) throw new Error("NOT_FOUND");
     if (freshDebt.status !== "ACTIVE") throw new Error("Debt is not active");
 
-    const payAmount = Math.min(amount, freshDebt.remainingAmount);
+    const payAmount = resolveSettlePayAmount({
+      requestedAmount: amount,
+      maxPayable: freshDebt.remainingAmount,
+    });
+
+    // Re-check balance inside TX — covers "saldo berubah setelah envelope".
+    const freshAccount = await Account.findById(account._id).session(session);
+    if (!freshAccount) throw new Error("NOT_FOUND");
+    assertFundingCoversAmount(freshAccount.currentBalance ?? 0, payAmount);
 
     const [tx] = await Transaction.create(
       [

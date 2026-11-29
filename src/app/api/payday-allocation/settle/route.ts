@@ -16,7 +16,13 @@ import {
 } from "@/lib/financial/pay-cycle";
 import { requireUser } from "@/lib/session";
 import { sessionOption, withTransaction } from "@/lib/with-transaction";
+import {
+  assertFundingCoversAmount,
+  isEnvelopeAlreadySettled,
+  resolveSettlePayAmount,
+} from "@/lib/financial/payday-settle-guard";
 import { settlePaydayEnvelopeSchema } from "@/lib/validations";
+import { Account } from "@/models/Account";
 import { Category } from "@/models/Category";
 import { PaydayAllocation } from "@/models/PaydayAllocation";
 import { SavingsGoal } from "@/models/SavingsGoal";
@@ -168,6 +174,47 @@ export async function POST(request: Request) {
         throw new Error("Account currency must match goal currency");
       }
 
+      // Pay amount = envelope contribution — never claimedCash/allocated.
+      const payAmount = resolveSettlePayAmount({
+        requestedAmount: input.amount,
+      });
+      assertFundingCoversAmount(account.currentBalance ?? 0, payAmount);
+
+      // Idempotency: match DEBT/CC — do not create a second contribution tx.
+      {
+        const user = await User.findById(userId).lean();
+        const paydayDay = user?.paydayDay ?? 25;
+        const cycle = resolvePaydayTargetCycle(
+          paydayDay,
+          new Date(),
+          input.target ?? "auto"
+        ).cycle;
+        const existingAllocation = await PaydayAllocation.findOne({
+          userId,
+          cycleStart: cycle.start,
+        })
+          .select("envelopes")
+          .lean();
+        if (
+          existingAllocation &&
+          isEnvelopeAlreadySettled(
+            (existingAllocation.envelopes ?? []).map(
+              (e: { key: string; paymentTransactionId?: unknown }) => ({
+                key: e.key,
+                paymentTransactionId: e.paymentTransactionId
+                  ? String(e.paymentTransactionId)
+                  : null,
+              })
+            ),
+            input.envelopeKey
+          )
+        ) {
+          throw new Error(
+            "Envelope already settled — payment already recorded"
+          );
+        }
+      }
+
       const savingsCategory = await ensureSavingsCategory(userId);
 
       const result = await withTransaction(async (session) => {
@@ -180,13 +227,22 @@ export async function POST(request: Request) {
           throw new Error("Goal is not active");
         }
 
+        const freshAccount = await Account.findById(account._id).session(
+          session
+        );
+        if (!freshAccount) throw new Error("NOT_FOUND");
+        assertFundingCoversAmount(
+          freshAccount.currentBalance ?? 0,
+          payAmount
+        );
+
         const [tx] = await Transaction.create(
           [
             {
               userId,
               accountId: account._id,
               type: "EXPENSE",
-              amount: input.amount,
+              amount: payAmount,
               currency: freshGoal.currency,
               categoryId: savingsCategory._id,
               description: `Contribution: ${freshGoal.name}`,
@@ -199,7 +255,7 @@ export async function POST(request: Request) {
           sessionOption(session)
         );
 
-        freshGoal.currentAmount += input.amount;
+        freshGoal.currentAmount += payAmount;
         if (freshGoal.currentAmount >= freshGoal.targetAmount) {
           freshGoal.status = "COMPLETED";
         }
@@ -220,7 +276,7 @@ export async function POST(request: Request) {
 
       await upsertAllocationEnvelopePaid({
         userId,
-        input,
+        input: { ...input, amount: payAmount },
         transactionId: result.transactionId,
       });
 
@@ -245,8 +301,10 @@ export async function POST(request: Request) {
         userId,
         fixedCostId,
         accountId: input.accountId,
-        amount: input.amount,
+        // Envelope bill amount — not claimed/allocated totals.
+        amount: resolveSettlePayAmount({ requestedAmount: input.amount }),
         notes: `Payday settle: ${input.label}`,
+        target: input.target ?? "auto",
       });
       return ok({
         ...payment,

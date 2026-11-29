@@ -17,16 +17,21 @@ import {
 import {
   buildPaydayLeftoverEnvelopes,
   countsAgainstCashTotal,
-  resolvePaydayLeftoverCash,
   type LeftoverEnvelope,
 } from "@/lib/financial/payday-leftover";
 import {
   isFixedReserveAccountName,
   resolveFixedReserveFunding,
-  sumCashAllocatedWithFixedFunding,
   sumUnpaidFixedAmount,
   type FixedReserveFunding,
 } from "@/lib/financial/payday-fixed-funding";
+import {
+  clampManualLeftoverCash,
+  computePaydayCashSummary,
+  isLeftoverKind,
+  resolveAvailableLeftoverCash,
+  sumObligationCash,
+} from "@/lib/financial/payday-allocation-math";
 import {
   filterGoalsWithGap,
   pickPriorityGoal,
@@ -96,6 +101,15 @@ export type PaydayAllocationSuggestion = {
   } | null;
   /** Raw saved envelopes vs auto obligations (P0 completeness). */
   completeness: PaydayCompletenessResult;
+  /**
+   * Cash claim breakdown (invariant fields).
+   * `allocated` remains the legacy claimed total (may exceed totalIn).
+   * `fundedCash` never exceeds totalIn; `cashShortfall` is explicit underfunding.
+   */
+  obligationCash: number;
+  fundedCash: number;
+  cashShortfall: number;
+  remainingCash: number;
 };
 
 /**
@@ -254,55 +268,44 @@ export async function suggestPaydayAllocation(
 
   const totalIn = startingCash + salary;
 
-  function isLeftoverKind(kind: AllocationEnvelope["kind"]) {
-    return (
-      kind === "CASH_BUFFER" ||
-      kind === "CC_SPEND_CAP" ||
-      kind === "LIVING" ||
-      kind === "GOALS" ||
-      kind === "OTHER"
-    );
-  }
-
   /** Plafon belanja CC: only cards marked "pakai seperti debit". */
   const ccSpendCap = cards
     .filter((c) => c.debitMode)
     .reduce((sum, c) => sum + Math.max(0, c.available), 0);
 
-  function obligatedCashAmount(list: AllocationEnvelope[]): number {
-    const unpaidFixed = sumUnpaidFixedAmount(list);
-    const funding = resolveFixedReserveFunding(
+  function fundingFor(list: AllocationEnvelope[]) {
+    return resolveFixedReserveFunding(
       fixedReserveBalance,
-      unpaidFixed
-    );
-    return sumCashAllocatedWithFixedFunding(
-      list,
-      funding,
-      countsAgainstCashTotal
+      sumUnpaidFixedAmount(list)
     );
   }
 
   /**
    * Split cash left after debts/CC/fixed shortfall:
    * goals → physical wallet → debit/QRIS. CC plafon is planning-only.
+   * Manual leftovers are clamped so they cannot exceed the leftover pot.
    */
   function buildLeftoverEnvelopes(
-    obligatedAmount: number,
+    obligatedList: AllocationEnvelope[],
     manualLeftovers: AllocationEnvelope[] = []
   ): AllocationEnvelope[] {
-    const manualSum = manualLeftovers.reduce(
-      (s, e) => s + (countsAgainstCashTotal(e.kind) ? e.amount : 0),
-      0
-    );
-    // Next-payday prep: allocate the full planned leftover from gaji.
-    // Current period: still cap by real bank/cash on hand.
-    const leftoverCash = resolvePaydayLeftoverCash({
+    const funding = fundingFor(obligatedList);
+    const obligationCash = sumObligationCash(obligatedList, funding);
+    const availableLeftover = resolveAvailableLeftoverCash({
       totalIn,
-      obligatedAmount,
-      manualLeftoverSum: manualSum,
+      obligationCash,
       spendableCash,
       planningAhead: resolved.target === "next",
     });
+    const clampedManuals = clampManualLeftoverCash(
+      manualLeftovers as LeftoverEnvelope[],
+      availableLeftover
+    );
+    const manualSum = clampedManuals.reduce(
+      (s, e) => s + (countsAgainstCashTotal(e.kind) ? e.amount : 0),
+      0
+    );
+    const leftoverCash = Math.max(0, availableLeftover - manualSum);
 
     const priorityGoal = priority?.goal
       ? {
@@ -318,7 +321,7 @@ export async function suggestPaydayAllocation(
       currency,
       priorityGoal,
       ccSpendCap,
-      manualLeftovers: manualLeftovers as LeftoverEnvelope[],
+      manualLeftovers: clampedManuals,
     });
 
     return built.map((e) => ({
@@ -327,8 +330,7 @@ export async function suggestPaydayAllocation(
     }));
   }
 
-  const obligatedFresh = obligatedCashAmount(envelopes);
-  envelopes.push(...buildLeftoverEnvelopes(obligatedFresh));
+  envelopes.push(...buildLeftoverEnvelopes(envelopes));
 
   let finalEnvelopes: AllocationEnvelope[] = envelopes;
 
@@ -434,11 +436,10 @@ export async function suggestPaydayAllocation(
     }
 
     const obligatedList = [...mergedObligated, ...freshFixed];
-    const obligatedAmount = obligatedCashAmount(obligatedList);
     finalEnvelopes = [
       ...mergedObligated,
       ...freshFixed,
-      ...buildLeftoverEnvelopes(obligatedAmount, manualLeftovers),
+      ...buildLeftoverEnvelopes(obligatedList, manualLeftovers),
     ];
   }
 
@@ -446,12 +447,14 @@ export async function suggestPaydayAllocation(
     fixedReserveBalance,
     sumUnpaidFixedAmount(finalEnvelopes)
   );
-  const allocated = sumCashAllocatedWithFixedFunding(
-    finalEnvelopes,
-    fixedFunding,
-    countsAgainstCashTotal
-  );
   const totalInFinal = salary + startingCash;
+  const cash = computePaydayCashSummary({
+    totalIn: totalInFinal,
+    envelopes: finalEnvelopes,
+    fixedFunding,
+  });
+  // Legacy field: claimed cash (may exceed totalIn when underfunded).
+  const allocated = cash.claimedCash;
   const goalsEnvelope = finalEnvelopes.find((e) => e.kind === "GOALS");
 
   const completeness = assessPaydayCompleteness({
@@ -501,7 +504,11 @@ export async function suggestPaydayAllocation(
     totalIn: totalInFinal,
     envelopes: finalEnvelopes,
     allocated,
-    remaining: totalInFinal - allocated,
+    remaining: cash.remaining,
+    obligationCash: cash.obligationCash,
+    fundedCash: cash.fundedCash,
+    cashShortfall: cash.cashShortfall,
+    remainingCash: cash.remainingCash,
     // Always editable — salary is typed in on this page, not gated by Settings.
     configured: true,
     existingId: existing?._id?.toString() ?? null,

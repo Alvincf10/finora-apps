@@ -72,4 +72,52 @@ describe("isDueOnFollowingPayday", () => {
     expect(isDueOnFollowingPayday(new Date(2026, 11, 24), cycle)).toBe(false);
     expect(isDueOnFollowingPayday(new Date(2026, 11, 27), cycle)).toBe(false);
   });
+
+  it("PRD Scenario 5 — day before / on / after following payday", () => {
+    // Cycle starting 25 Nov 2026 → ends day before next payday (25 Des).
+    const cycle = getPayCycleBounds(25, new Date(2026, 10, 26));
+    const following = new Date(cycle.end);
+    following.setDate(following.getDate() + 1);
+    following.setHours(0, 0, 0, 0);
+
+    const dayBefore = new Date(following);
+    dayBefore.setDate(dayBefore.getDate() - 1);
+    const dayAfter = new Date(following);
+    dayAfter.setDate(dayAfter.getDate() + 1);
+
+    expect(isDueOnFollowingPayday(dayBefore, cycle)).toBe(false);
+    expect(isDueOnFollowingPayday(following, cycle)).toBe(true);
+    expect(isDueOnFollowingPayday(dayAfter, cycle)).toBe(false);
+    // Late-month after following payday stays in extended window, not excluded
+    // by following-payday rule (e.g. 27 Des).
+    expect(isDueOnFollowingPayday(new Date(2026, 11, 27), cycle)).toBe(false);
+    const window = resolveAllocationDebtWindow(cycle);
+    expect(new Date(2026, 11, 27).getTime()).toBeLessThanOrEqual(
+      window.end.getTime()
+    );
+  });
+});
+
+describe("PRD Scenario 4 — weekend payday cycle continuity", () => {
+  it("Saturday/Sunday nominal payday → Friday; no gap before next cycle", () => {
+    // Oct 25 2026 = Sunday → Fri 23
+    const oct = getPayCycleBounds(25, new Date(2026, 9, 23, 12));
+    expect(oct.start.getDate()).toBe(23);
+    expect(oct.end.getDate()).toBe(24);
+    expect(oct.end.getMonth()).toBe(10);
+
+    // Next cycle starts 25 Nov (Wed) — day after Oct cycle end
+    const nextStart = new Date(oct.end);
+    nextStart.setDate(nextStart.getDate() + 1);
+    nextStart.setHours(0, 0, 0, 0);
+    const nov = getPayCycleBounds(25, nextStart);
+    expect(nov.start.getDate()).toBe(25);
+    expect(nov.start.getMonth()).toBe(10);
+    expect(nov.start.getTime()).toBe(nextStart.getTime());
+  });
+
+  it("weekday payday unchanged", () => {
+    const cycle = getPayCycleBounds(25, new Date(2026, 10, 25, 12));
+    expect(cycle.start.getDate()).toBe(25);
+  });
 });

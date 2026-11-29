@@ -10,7 +10,16 @@ import {
   isLiabilityAccount,
   recalculateAccountBalance,
 } from "@/lib/financial/balances";
-import { getPayCycleBounds } from "@/lib/financial/pay-cycle";
+import { startOfDay } from "date-fns";
+import {
+  getPayCycleBounds,
+  resolvePaydayTargetCycle,
+  type PaydayCycleTarget,
+} from "@/lib/financial/pay-cycle";
+import {
+  assertFundingCoversAmount,
+  resolveSettlePayAmount,
+} from "@/lib/financial/payday-settle-guard";
 import { resolveDefaultFundingAccountId } from "@/lib/financial/record-debt-payment";
 import { sessionOption, withTransaction } from "@/lib/with-transaction";
 import type { AccountType } from "@/types";
@@ -45,6 +54,13 @@ export type RecordFixedCostPaymentInput = {
   amount?: number;
   date?: Date;
   notes?: string;
+  /**
+   * Must match Payday UI cycle target (current | next | auto).
+   * Defaults to auto — same mid-cycle “prepare next paycheck” rule as allocation.
+   */
+  target?: PaydayCycleTarget | "auto";
+  /** Injectable clock for tests. */
+  now?: Date;
 };
 
 export type RecordFixedCostPaymentResult = {
@@ -90,14 +106,48 @@ export async function recordFixedCostPayment(
   const user = await User.findById(input.userId).lean();
   const paydayDay = user?.paydayDay ?? 25;
   const currency = (user?.baseCurrency as string) ?? cost.currency;
-  const cycle = getPayCycleBounds(paydayDay);
+  const now = input.now ?? new Date();
+  // Align with Payday UI / settle route — not bare getPayCycleBounds(current).
+  const cycle = resolvePaydayTargetCycle(
+    paydayDay,
+    now,
+    input.target ?? "auto"
+  ).cycle;
 
-  // Idempotent: already paid this cycle?
+  const envelopeKey = `fixed:${cost._id.toString()}`;
+
+  // Idempotent via allocation for this target cycle (covers early next-cycle settle).
+  const existingAllocation = await PaydayAllocation.findOne({
+    userId: input.userId,
+    cycleStart: cycle.start,
+  })
+    .select("envelopes")
+    .lean();
+  const settledEnv = (existingAllocation?.envelopes ?? []).find(
+    (e: { key: string; paymentTransactionId?: unknown }) =>
+      e.key === envelopeKey && e.paymentTransactionId
+  );
+  if (settledEnv?.paymentTransactionId) {
+    const txId = String(settledEnv.paymentTransactionId);
+    const existingTx = await Transaction.findById(txId).lean();
+    return {
+      transactionId: txId,
+      fundingAccountId: existingTx?.accountId?.toString() ?? "",
+      fundingBalance: 0,
+      amount: existingTx?.amount ?? cost.amount,
+      envelopeKey,
+      alreadyPaidThisCycle: true,
+    };
+  }
+
+  // Also match ledger txs: in-cycle, or early settle before upcoming cycle starts.
+  const idempotencyStart =
+    now.getTime() < cycle.start.getTime() ? startOfDay(now) : cycle.start;
   const existingTx = await Transaction.findOne({
     userId: input.userId,
     fixedCostId: cost._id,
     type: "EXPENSE",
-    date: { $gte: cycle.start, $lte: cycle.end },
+    date: { $gte: idempotencyStart, $lte: cycle.end },
   }).lean();
 
   if (existingTx) {
@@ -106,7 +156,7 @@ export async function recordFixedCostPayment(
       fundingAccountId: existingTx.accountId.toString(),
       fundingBalance: 0,
       amount: existingTx.amount,
-      envelopeKey: `fixed:${cost._id.toString()}`,
+      envelopeKey,
       alreadyPaidThisCycle: true,
     };
   }
@@ -127,12 +177,21 @@ export async function recordFixedCostPayment(
     throw new Error("Pay fixed costs from a cash/bank account");
   }
 
-  const amount = input.amount && input.amount > 0 ? input.amount : cost.amount;
-  const payDate = input.date ?? new Date();
+  // Bill amount (or explicit request) — not payday claimed/allocated.
+  const amount = resolveSettlePayAmount({
+    requestedAmount:
+      input.amount && input.amount > 0 ? input.amount : cost.amount,
+  });
+  assertFundingCoversAmount(account.currentBalance ?? 0, amount);
+
+  const payDate = input.date ?? now;
   const billsCategory = await ensureBillsCategory(input.userId);
-  const envelopeKey = `fixed:${cost._id.toString()}`;
 
   const result = await withTransaction(async (session) => {
+    const freshAccount = await Account.findById(account._id).session(session);
+    if (!freshAccount) throw new Error("NOT_FOUND");
+    assertFundingCoversAmount(freshAccount.currentBalance ?? 0, amount);
+
     const [tx] = await Transaction.create(
       [
         {

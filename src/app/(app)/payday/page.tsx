@@ -15,9 +15,9 @@ import {
 import { api } from "@/lib/client-api";
 import {
   resolveFixedReserveFunding,
-  sumCashAllocatedWithFixedFunding,
   sumUnpaidFixedAmount,
 } from "@/lib/financial/payday-fixed-funding";
+import { computePaydayCashSummary } from "@/lib/financial/payday-allocation-math";
 import { countsAgainstCashTotal } from "@/lib/financial/payday-leftover";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -80,6 +80,10 @@ type Allocation = {
   envelopes: Envelope[];
   allocated: number;
   remaining: number;
+  obligationCash?: number;
+  fundedCash?: number;
+  cashShortfall?: number;
+  remainingCash?: number;
   configured: boolean;
   existingId: string | null;
   existingStatus: string | null;
@@ -273,15 +277,18 @@ export default function PaydayAllocationPage() {
     envelopes,
     fixedReserveBalance,
   ]);
-  const allocated = useMemo(
+  const cashSummary = useMemo(
     () =>
-      sumCashAllocatedWithFixedFunding(
+      computePaydayCashSummary({
+        totalIn,
         envelopes,
         fixedFunding,
-        countsAgainstCashTotal
-      ),
-    [envelopes, fixedFunding]
+      }),
+    [envelopes, fixedFunding, totalIn]
   );
+  const allocated = cashSummary.claimedCash;
+  const fundedCash = cashSummary.fundedCash;
+  const cashShortfall = cashSummary.cashShortfall;
   const paidAllocated = useMemo(
     () =>
       envelopes
@@ -294,10 +301,12 @@ export default function PaydayAllocationPage() {
         .reduce((s, e) => s + e.amount, 0),
     [envelopes]
   );
-  const remaining = totalIn - allocated;
+  // Legacy remaining may be negative when obligations exceed totalIn.
+  const remaining = cashSummary.remaining;
+  const underfunded = cashShortfall > 0;
   const usedPct =
     totalIn > 0
-      ? Math.min(100, Math.round((allocated / totalIn) * 100))
+      ? Math.min(100, Math.round((fundedCash / totalIn) * 100))
       : 0;
 
   const steps = useMemo(() => {
@@ -417,6 +426,18 @@ export default function PaydayAllocationPage() {
       return;
     }
     const account = fundingAccounts.find((a) => a._id === settleAccountId);
+    // Hard stop client-side: pay envelope amount from account balance —
+    // never treat payday claimed/allocated as available cash.
+    const balance = account?.currentBalance ?? 0;
+    if (balance < env.amount) {
+      toast.error(
+        t("paydayAllocation.settleInsufficientFunds", {
+          balance: money(balance),
+          amount: money(env.amount),
+        })
+      );
+      return;
+    }
     setSettlingKey(env.key);
     try {
       const result = await api<{
@@ -697,7 +718,7 @@ export default function PaydayAllocationPage() {
       <Card
         className={cn(
           "overflow-hidden border-0 shadow-sm",
-          remaining < 0
+          underfunded
             ? "bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-950/40 dark:to-orange-950/20"
             : remaining === 0
               ? "bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/20"
@@ -715,10 +736,10 @@ export default function PaydayAllocationPage() {
               </p>
             </div>
             <Badge
-              variant={remaining < 0 ? "destructive" : "secondary"}
+              variant={underfunded ? "destructive" : "secondary"}
               className="shrink-0 text-xs"
             >
-              {remaining < 0
+              {underfunded
                 ? t("paydayAllocation.overAllocated")
                 : remaining === 0
                   ? "Pass · 0 sisa"
@@ -730,21 +751,28 @@ export default function PaydayAllocationPage() {
             <div className="flex justify-between text-xs text-muted-foreground">
               <span>
                 {t("paydayAllocation.allocated")}: {money(allocated)}
+                {underfunded
+                  ? ` · funded ${money(fundedCash)}`
+                  : ""}
               </span>
               <span
                 className={cn(
                   "font-mono font-medium",
-                  remaining < 0
+                  underfunded
                     ? "text-red-700 dark:text-red-400"
                     : "text-emerald-800 dark:text-emerald-300"
                 )}
               >
-                {money(remaining)}
+                {underfunded
+                  ? `−${money(cashShortfall)}`
+                  : money(remaining)}
               </span>
             </div>
             <Progress value={Math.min(usedPct, 100)} />
             <p className="text-[11px] text-muted-foreground">
-              {usedPct}% terpakai
+              {underfunded
+                ? `Shortfall ${money(cashShortfall)} · funded ${money(fundedCash)} / ${money(totalIn)}`
+                : `${usedPct}% terpakai`}
               {paidAllocated > 0
                 ? ` · ${t("paydayAllocation.allocatedPaidHint", {
                     amount: money(paidAllocated),

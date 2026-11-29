@@ -490,6 +490,8 @@ export const en = {
     settleDone: "Payment recorded · {account} left {balance}",
     settleNeedAccount: "Select which account to pay from",
     settleAlready: "Already paid this period",
+    settleInsufficientFunds:
+      "Insufficient account balance · available {balance}, need {amount}",
     settleOnlyDebt:
       "Only debts / CC / fixed costs / goals can be recorded here",
     settleGoalMissing:

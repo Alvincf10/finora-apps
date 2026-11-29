@@ -25,6 +25,8 @@ export async function POST(request: Request, { params }: Params) {
       amount: input.amount,
       date: input.date ? new Date(input.date) : undefined,
       notes: input.notes,
+      // Fixed-costs page settles the running cycle; Payday settle passes its own target.
+      target: "current",
     });
 
     return ok(result, result.alreadyPaidThisCycle ? 200 : 201);

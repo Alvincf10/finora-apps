@@ -497,6 +497,8 @@ export const id: Dictionary = {
     settleDone: "Tercatat · sisa {account}: {balance}",
     settleNeedAccount: "Pilih rekening sumber dulu",
     settleAlready: "Sudah dibayar di periode ini",
+    settleInsufficientFunds:
+      "Saldo rekening tidak cukup · tersedia {balance}, perlu {amount}",
     settleOnlyDebt:
       "Hanya utang / CC / fixed cost / goals yang bisa dicatat dari sini",
     settleGoalMissing: "Kantong goals tidak terhubung ke goal — reset ke saran dulu",

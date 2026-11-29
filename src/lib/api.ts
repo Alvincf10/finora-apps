@@ -65,6 +65,13 @@ export function handleError(error: unknown) {
         400
       );
     }
+    if (error.message.startsWith("INSUFFICIENT_FUNDS")) {
+      return fail(
+        "INSUFFICIENT_FUNDS",
+        "Funding account balance is insufficient for this settle amount",
+        400
+      );
+    }
     if (error.message === "CC_LIMIT_EXCEEDED") {
       return fail(
         "CC_LIMIT_EXCEEDED",
