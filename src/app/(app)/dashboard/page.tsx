@@ -24,6 +24,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/components/i18n-provider";
 import { AiExplainer } from "@/components/ai-explainer";
+import { DashboardMobileHome } from "@/components/dashboard-mobile-home";
 import { useApi } from "@/lib/use-api";
 
 const CashFlowBars = dynamic(
@@ -322,12 +323,24 @@ function DashboardSkeleton({ label }: { label: string }) {
       aria-live="polite"
       aria-label={label}
     >
-      <div className="space-y-2">
+      <div className="space-y-5 md:hidden">
+        <Skeleton className="h-40 w-full rounded-[1.75rem]" />
+        <div className="grid grid-cols-2 gap-2.5">
+          <Skeleton className="h-28 rounded-[1.35rem]" />
+          <Skeleton className="h-28 rounded-[1.35rem]" />
+          <Skeleton className="h-28 rounded-[1.35rem]" />
+          <Skeleton className="h-28 rounded-[1.35rem]" />
+        </div>
+        <Skeleton className="h-16 w-full rounded-[1.35rem]" />
+        <Skeleton className="h-16 w-full rounded-[1.35rem]" />
+      </div>
+
+      <div className="hidden space-y-2 md:block">
         <Skeleton className="h-9 w-64 max-w-full sm:w-80" />
         <Skeleton className="h-4 w-full max-w-md" />
       </div>
 
-      <section className="space-y-4 rounded-2xl border bg-gradient-to-br from-emerald-50/80 via-card to-sky-50/50 p-4 sm:p-6 dark:from-emerald-950/40 dark:to-slate-950">
+      <section className="hidden space-y-4 rounded-2xl border bg-gradient-to-br from-emerald-50/80 via-card to-sky-50/50 p-4 sm:p-6 md:block dark:from-emerald-950/40 dark:to-slate-950">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <KpiSkeleton />
           <KpiSkeleton />
@@ -342,13 +355,13 @@ function DashboardSkeleton({ label }: { label: string }) {
         </div>
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="hidden gap-4 sm:grid-cols-3 md:grid">
         <KpiSkeleton />
         <KpiSkeleton />
         <KpiSkeleton />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="hidden gap-4 sm:grid-cols-2 md:grid xl:grid-cols-3">
         <KpiSkeleton />
         <KpiSkeleton />
         <KpiSkeleton />
@@ -719,19 +732,64 @@ export default function DashboardPage() {
     cycleStats?.debtRemaining ?? debtRemaining;
 
   const cc = data.commandCenter;
+  const cycleLabel =
+    cc?.health.cycleLabel ??
+    cycle?.cycle.label ??
+    t("dashboard.subtitleFallback");
 
   return (
     <div className="space-y-8">
-      <div>
+      <DashboardMobileHome
+        netWorth={cc?.health.netWorth ?? data.summary.netWorth}
+        liquidAssets={cc?.health.liquidAssets ?? data.summary.totalAssets}
+        currency={cc?.health.currency ?? c}
+        cycleLabel={cycleLabel}
+        netCashFlow={cc?.health.netCashFlow ?? data.summary.netCashFlow}
+        forecastEnding={cc?.forecast.endingBalance ?? null}
+        forecastDays={cc?.forecast.horizonDays ?? null}
+        forecastShortfall={cc?.forecast.shortfallCount ?? 0}
+        paydayRemaining={cc?.payday?.remaining ?? null}
+        paydayCurrency={cc?.payday?.currency ?? c}
+        actionsCount={cc?.actions.counts.total ?? 0}
+        actionsCritical={cc?.actions.counts.critical ?? 0}
+        topActions={cc?.actions.top ?? []}
+        debtItems={debtItemsSorted}
+        debtRemaining={debtRemaining}
+        debtCurrency={debtCurrency}
+        recentTransactions={data.recentTransactions ?? []}
+        goals={data.goals ?? []}
+        money={money}
+        locale={intlLocale}
+        labels={{
+          netWorth: t("dashboard.netWorth"),
+          liquid: t("dashboard.ccLiquidAssets"),
+          cycle: cycleLabel,
+          cashFlow: t("dashboard.ccNetCashFlow"),
+          forecast: t("dashboard.ccForecast", { days: "{days}" }),
+          noShortfall: t("dashboard.ccNoShortfall"),
+          shortfallRisks: t("dashboard.ccShortfallRisks", { count: "{count}" }),
+          paydayLeft: t("dashboard.ccExecutionTitle"),
+          openPayday: t("dashboard.ccOpenPayday"),
+          actions: t("dashboard.ccActionsTitle"),
+          actionsEmpty: t("dashboard.ccActionsEmpty"),
+          seeAll: t("dashboard.ccOpenActionCenter"),
+          dueSoon: t("dashboard.debtDueThisCycle"),
+          manageDebts: t("dashboard.manageTenor"),
+          recent: t("dashboard.recentTransactions"),
+          allTx: t("nav.transactions"),
+          goals: t("dashboard.goals"),
+          manageGoals: t("nav.goals"),
+          noGoals: t("dashboard.noActiveGoals"),
+        }}
+      />
+
+      <div className="hidden md:block">
         <h1 className="font-heading text-3xl font-semibold tracking-tight">
           {t("dashboard.ccTitle")}
         </h1>
         <p className="text-sm text-muted-foreground sm:text-base">
           {t("dashboard.ccPeriodHint", {
-            label:
-              cc?.health.cycleLabel ??
-              cycle?.cycle.label ??
-              t("dashboard.subtitleFallback"),
+            label: cycleLabel,
           })}
           {" · "}
           {t("dashboard.ccLoop")}
@@ -739,7 +797,7 @@ export default function DashboardPage() {
       </div>
 
       {cc ? (
-        <section className="space-y-4 rounded-2xl border bg-gradient-to-br from-emerald-50/80 via-card to-sky-50/50 p-4 sm:p-6 dark:from-emerald-950/40 dark:to-slate-950">
+        <section className="hidden space-y-4 rounded-2xl border bg-gradient-to-br from-emerald-50/80 via-card to-sky-50/50 p-4 sm:p-6 md:block dark:from-emerald-950/40 dark:to-slate-950">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Kpi
               label={t("dashboard.ccLiquidAssets")}
@@ -994,7 +1052,7 @@ export default function DashboardPage() {
         const ccAvailable = pockets?.ccAvailable ?? 0;
         const ccOutstanding = pockets?.ccOutstanding ?? 0;
         return (
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="hidden gap-4 sm:grid-cols-3 md:grid">
             <Kpi
               label={t("dashboard.pocketSpendable")}
               value={money(spendable, pocketCurrency)}
@@ -1027,7 +1085,7 @@ export default function DashboardPage() {
         );
       })()}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="hidden gap-4 sm:grid-cols-2 md:grid xl:grid-cols-3">
         <Kpi
           label={t("dashboard.cycleExpensesKpi")}
           value={money(cycleExpense, debtCurrency)}
@@ -1065,8 +1123,8 @@ export default function DashboardPage() {
       <div className="md:hidden">
         <Button
           type="button"
-          variant="outline"
-          className="w-full min-h-11 touch-manipulation"
+          variant="ghost"
+          className="mobile-tile w-full min-h-12 touch-manipulation font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-foreground"
           onClick={() => setShowDetails((v) => !v)}
         >
           {showDetails

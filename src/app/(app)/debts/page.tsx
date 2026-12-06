@@ -409,21 +409,23 @@ export default function DebtsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="hidden md:block">
           <h1 className="font-heading text-3xl font-semibold">
             {t("debts.title")}
           </h1>
           <p className="text-muted-foreground">{t("debts.subtitle")}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
           <Button
             variant="outline"
+            className="flex-1 touch-manipulation sm:flex-none"
             render={<Link href="/debts/crush" />}
           >
             {t("debts.crushPlan")}
           </Button>
           <Button
             variant="outline"
+            className="flex-1 touch-manipulation sm:flex-none"
             render={<Link href="/debts/history" />}
           >
             {t("debts.historyTitle")}
@@ -439,7 +441,13 @@ export default function DebtsPage() {
               }
             }}
           >
-            <DialogTrigger render={<Button />}>{t("debts.add")}</DialogTrigger>
+            <DialogTrigger
+              render={
+                <Button className="w-full touch-manipulation sm:w-auto" />
+              }
+            >
+              {t("debts.add")}
+            </DialogTrigger>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>{t("debts.newDebt")}</DialogTitle>
@@ -539,7 +547,7 @@ export default function DebtsPage() {
       </div>
 
       {thisMonthByCurrency.length > 0 ? (
-        <Card className="border-primary/25 bg-gradient-to-br from-primary/5 via-background to-background">
+        <Card className="border-primary/25 bg-gradient-to-br from-primary/5 via-background to-background max-md:mobile-hero max-md:border-0 max-md:shadow-none">
           <CardHeader className="pb-2">
             <CardTitle className="text-xl">{t("debts.payThisMonth")}</CardTitle>
             <CardDescription>
@@ -591,7 +599,7 @@ export default function DebtsPage() {
         </Card>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 md:gap-4">
         {activeDebts.map((debt) => {
           const months = tenorByDebt[debt._id] ?? defaultTenor(debt);
           const monthly = monthlyForTenor(debt.remainingAmount, months);
@@ -611,7 +619,7 @@ export default function DebtsPage() {
           const pct = progressPct(debt);
 
           return (
-            <Card key={debt._id}>
+            <Card key={debt._id} className="max-md:mobile-tile-rose">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between gap-2">
                   <span>{debt.name}</span>

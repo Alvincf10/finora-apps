@@ -157,12 +157,10 @@ function NavLinks({
 
   if (variant === "grid") {
     return (
-      <nav className="flex flex-col gap-5">
+      <nav className="flex flex-col gap-6">
         {navGroupDefs.map((group) => (
           <div key={group.labelKey} className="space-y-2.5">
-            <p className="px-1 text-[11px] font-semibold tracking-[0.08em] text-on-surface-variant">
-              {t(group.labelKey)}
-            </p>
+            <p className="mobile-section-label px-1">{t(group.labelKey)}</p>
             <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
               {group.items.map((item) => {
                 const Icon = item.icon;
@@ -173,22 +171,22 @@ function NavLinks({
                     href={item.href}
                     onClick={onNavigate}
                     className={cn(
-                      "flex min-h-[5rem] flex-col items-center justify-center gap-2 rounded-[1.25rem] px-2 py-3 text-center text-[11px] font-medium leading-tight touch-manipulation transition-colors active:scale-[0.98]",
+                      "flex min-h-[5.25rem] flex-col items-center justify-center gap-2 rounded-[1.35rem] px-2 py-3 text-center text-[11px] font-medium leading-tight touch-manipulation transition-transform active:scale-[0.98]",
                       active
-                        ? "bg-secondary-container text-on-secondary-container"
+                        ? "bg-primary-container text-on-primary-container"
                         : item.featured
-                          ? "bg-primary-container/70 text-on-primary-container"
-                          : "bg-surface-container-high text-on-surface-variant"
+                          ? "bg-[color-mix(in_oklch,var(--primary-container)_45%,white)] text-on-primary-container dark:bg-primary-container/50"
+                          : "bg-surface-container-lowest text-on-surface-variant dark:bg-surface-container-high"
                     )}
                   >
                     <span
                       className={cn(
-                        "flex size-10 items-center justify-center rounded-full transition-colors",
+                        "flex size-10 items-center justify-center rounded-2xl transition-colors",
                         active
                           ? "bg-primary text-primary-foreground"
                           : item.featured
                             ? "bg-primary/15 text-primary"
-                            : "bg-surface-container-lowest text-foreground"
+                            : "bg-surface-container-high text-foreground dark:bg-surface-container-highest"
                       )}
                     >
                       <Icon className="size-5" strokeWidth={active ? 2.25 : 2} />
@@ -260,6 +258,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const tabActive = mobileTabDefs.some((tab) =>
     isActivePath(pathname, tab.href)
   );
+  const isHome = isActivePath(pathname, "/dashboard");
 
   useEffect(() => {
     prefetchPrimaryTabs();
@@ -302,22 +301,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Material You top app bar — mobile only */}
-          <header className="sticky top-0 z-20 bg-surface-container md:hidden pt-[env(safe-area-inset-top)]">
-            <div className="flex h-16 items-center gap-1 px-3">
-              <div className="min-w-0 flex-1 px-1">
-                <p className="truncate font-heading text-[1.125rem] font-semibold tracking-tight text-primary">
-                  Finora
-                </p>
-                <p className="truncate text-xs text-on-surface-variant">
-                  {title}
-                </p>
+          {/* Quiet Worthful-style top bar — mobile only */}
+          <header className="sticky top-0 z-20 bg-surface/90 backdrop-blur-md md:hidden pt-[env(safe-area-inset-top)]">
+            <div className="flex h-14 items-center gap-1 px-4">
+              <div className="min-w-0 flex-1">
+                {isHome ? (
+                  <p className="truncate font-heading text-[1.35rem] font-semibold tracking-tight text-foreground">
+                    Finora
+                  </p>
+                ) : (
+                  <>
+                    <p className="truncate text-[11px] font-medium text-on-surface-variant">
+                      Finora
+                    </p>
+                    <p className="truncate font-heading text-base font-semibold tracking-tight text-foreground">
+                      {title}
+                    </p>
+                  </>
+                )}
               </div>
-              <AlertsBell className="size-11 rounded-full border-0 bg-surface-container-high text-on-surface-variant shadow-none hover:bg-surface-container-highest" />
+              <AlertsBell className="size-10 rounded-full border-0 bg-transparent text-on-surface-variant shadow-none hover:bg-surface-container-high" />
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-11 shrink-0 touch-manipulation rounded-full bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest"
+                className="size-10 shrink-0 touch-manipulation rounded-full text-on-surface-variant hover:bg-surface-container-high"
                 onClick={() => setMoreOpen(true)}
                 aria-label={t("nav.moreMenu")}
               >
@@ -326,17 +333,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </header>
 
-          <main className="flex-1 overflow-x-hidden px-4 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:p-8 md:pb-8">
+          <main className="flex-1 overflow-x-hidden px-4 py-3 pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:p-8 md:pb-8">
             {children}
           </main>
 
-          {/* Material You navigation bar — mobile only */}
+          {/* Soft floating tab bar — mobile only */}
           <nav
             className="fixed inset-x-0 bottom-0 z-30 md:hidden pb-[env(safe-area-inset-bottom)]"
             aria-label={t("nav.mainNav")}
           >
-            <div className="mx-2 mb-2 rounded-[1.75rem] bg-surface-container px-1 shadow-[0_-1px_0_0_color-mix(in_oklch,var(--outline-variant)_40%,transparent)] dark:shadow-[0_0_0_1px_color-mix(in_oklch,var(--outline-variant)_35%,transparent)]">
-              <div className="mx-auto grid h-[4.5rem] max-w-lg grid-cols-5">
+            <div className="mx-3 mb-3 rounded-[1.75rem] bg-surface-container-lowest/95 px-1 shadow-[0_8px_28px_color-mix(in_oklch,var(--foreground)_8%,transparent)] ring-1 ring-black/[0.04] backdrop-blur-xl dark:bg-surface-container/95 dark:ring-white/10">
+              <div className="mx-auto grid h-[4.25rem] max-w-lg grid-cols-5">
                 {mobileTabDefs.map((tab) => {
                   const Icon = tab.icon;
                   const active = isActivePath(pathname, tab.href);
@@ -351,17 +358,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       >
                         <span
                           className={cn(
-                            "-mt-7 flex size-14 items-center justify-center rounded-[1.125rem] transition-transform active:scale-95",
+                            "-mt-5 flex size-12 items-center justify-center rounded-2xl transition-transform active:scale-95",
                             active
-                              ? "bg-primary text-primary-foreground shadow-[0_4px_12px_color-mix(in_oklch,var(--primary)_35%,transparent)]"
-                              : "bg-primary-container text-on-primary-container shadow-[0_2px_8px_color-mix(in_oklch,var(--primary)_20%,transparent)]"
+                              ? "bg-primary text-primary-foreground shadow-[0_6px_16px_color-mix(in_oklch,var(--primary)_28%,transparent)]"
+                              : "bg-primary-container text-on-primary-container"
                           )}
                         >
-                          <Icon className="size-6" strokeWidth={2.25} />
+                          <Icon className="size-5" strokeWidth={2.25} />
                         </span>
                         <span
                           className={cn(
-                            "mt-1.5 text-[10px] font-semibold tracking-wide",
+                            "mt-1 text-[10px] font-semibold tracking-wide",
                             active
                               ? "text-primary"
                               : "text-on-surface-variant"
@@ -380,25 +387,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       className={cn(
                         "flex flex-col items-center justify-center gap-1 touch-manipulation transition-colors",
                         active
-                          ? "text-on-secondary-container"
+                          ? "text-primary"
                           : "text-on-surface-variant"
                       )}
                     >
                       <span
                         className={cn(
-                          "flex h-8 w-[4rem] items-center justify-center rounded-full transition-colors",
-                          active && "bg-secondary-container"
+                          "flex h-8 w-12 items-center justify-center rounded-full transition-colors",
+                          active && "bg-primary-container"
                         )}
                       >
                         <Icon
                           className="size-5"
-                          strokeWidth={active ? 2.35 : 2}
+                          strokeWidth={active ? 2.35 : 1.9}
                         />
                       </span>
                       <span
                         className={cn(
                           "text-[11px] leading-none",
-                          active ? "font-semibold text-primary" : "font-medium"
+                          active ? "font-semibold" : "font-medium"
                         )}
                       >
                         {t(tab.labelKey)}
@@ -412,27 +419,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className={cn(
                     "flex flex-col items-center justify-center gap-1 touch-manipulation transition-colors",
                     !tabActive
-                      ? "text-on-secondary-container"
+                      ? "text-primary"
                       : "text-on-surface-variant"
                   )}
                 >
                   <span
                     className={cn(
-                      "flex h-8 w-[4rem] items-center justify-center rounded-full transition-colors",
-                      !tabActive && "bg-secondary-container"
+                      "flex h-8 w-12 items-center justify-center rounded-full transition-colors",
+                      !tabActive && "bg-primary-container"
                     )}
                   >
                     <Ellipsis
                       className="size-5"
-                      strokeWidth={!tabActive ? 2.35 : 2}
+                      strokeWidth={!tabActive ? 2.35 : 1.9}
                     />
                   </span>
                   <span
                     className={cn(
                       "text-[11px] leading-none",
-                      !tabActive
-                        ? "font-semibold text-primary"
-                        : "font-medium"
+                      !tabActive ? "font-semibold" : "font-medium"
                     )}
                   >
                     {t("common.more")}
@@ -446,14 +451,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SheetContent
               side="bottom"
               showCloseButton={false}
-              className="max-h-[88dvh] gap-0 rounded-t-[1.75rem] border-0 bg-surface-container pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_32px_color-mix(in_oklch,var(--foreground)_12%,transparent)] md:hidden"
+              className="max-h-[88dvh] gap-0 rounded-t-[1.85rem] border-0 bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_color-mix(in_oklch,var(--foreground)_10%,transparent)] md:hidden"
             >
               <div
-                className="mx-auto mt-2 mb-1 h-1 w-10 shrink-0 rounded-full bg-outline-variant"
+                className="mx-auto mt-2 mb-1 h-1 w-10 shrink-0 rounded-full bg-outline-variant/70"
                 aria-hidden
               />
               <SheetHeader className="text-left">
-                <SheetTitle className="font-heading text-primary">
+                <SheetTitle className="font-heading text-foreground">
                   Finora
                 </SheetTitle>
                 <SheetDescription className="text-on-surface-variant">
@@ -466,10 +471,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   variant="grid"
                   onNavigate={() => setMoreOpen(false)}
                 />
-                <Separator className="my-4 bg-outline-variant/60" />
+                <Separator className="my-4 bg-outline-variant/40" />
                 <Button
                   variant="ghost"
-                  className="w-full min-h-12 justify-start rounded-full bg-surface-container-high text-on-surface-variant hover:bg-surface-container-highest hover:text-foreground"
+                  className="w-full min-h-12 justify-start rounded-2xl bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-foreground dark:bg-surface-container"
                   onClick={() => {
                     setMoreOpen(false);
                     signOut({ callbackUrl: "/login" });

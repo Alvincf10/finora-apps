@@ -210,10 +210,22 @@
   }
 }
 
-/* Material You mobile surfaces — tonal elevation, soft corners */
+/* Worthful-inspired mobile surfaces — soft pastel, quiet elevation */
 @media (max-width: 767px) {
   :root {
-    --radius: 1rem;
+    --radius: 1.25rem;
+    --surface: oklch(0.975 0.012 160);
+    --surface-container-lowest: oklch(1 0 0);
+    --surface-container-low: oklch(0.98 0.01 160);
+    --surface-container: oklch(0.965 0.014 160);
+    --surface-container-high: oklch(0.945 0.02 160);
+    --surface-container-highest: oklch(0.925 0.025 160);
+    --background: oklch(0.975 0.012 160);
+  }
+
+  .dark {
+    --surface: oklch(0.145 0.014 160);
+    --background: oklch(0.145 0.014 160);
   }
 
   body {
@@ -221,19 +233,106 @@
   }
 
   [data-slot="card"] {
-    border-radius: var(--radius-2xl);
+    border-radius: 1.5rem;
     background-color: var(--surface-container-lowest);
     --tw-ring-shadow: 0 0 #0000;
     box-shadow: none;
-    outline: 1px solid color-mix(in oklch, var(--outline-variant) 55%, transparent);
+    outline: none;
   }
 
   .dark [data-slot="card"] {
     background-color: var(--surface-container);
-    outline-color: color-mix(in oklch, var(--outline-variant) 40%, transparent);
   }
 
   [data-slot="button"] {
     border-radius: 9999px;
   }
+}
+
+/* Mobile overview tiles & wallet cards — @utility so max-md: variants work */
+@utility mobile-hero {
+  border-radius: 1.75rem;
+  background:
+    linear-gradient(
+      160deg,
+      color-mix(in oklch, var(--primary-container) 75%, white) 0%,
+      color-mix(in oklch, var(--surface-container-lowest) 90%, var(--tertiary-container)) 100%
+    );
+  :is(.dark *)& {
+    background:
+      linear-gradient(
+        160deg,
+        color-mix(in oklch, var(--primary-container) 80%, transparent) 0%,
+        var(--surface-container) 100%
+      );
+  }
+}
+
+@utility mobile-tile {
+  border-radius: 1.35rem;
+  background-color: var(--surface-container-lowest);
+  transition:
+    transform 160ms ease,
+    background-color 160ms ease;
+  :is(.dark &) {
+    background-color: var(--surface-container);
+  }
+  &:active {
+    transform: scale(0.985);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    &:active {
+      transform: none;
+    }
+  }
+}
+
+@utility mobile-tile-mint {
+  background-color: color-mix(in oklch, var(--primary-container) 55%, white);
+  :is(.dark &) {
+    background-color: color-mix(in oklch, var(--primary-container) 70%, transparent);
+  }
+}
+
+@utility mobile-tile-sand {
+  background-color: color-mix(in oklch, var(--tertiary-container) 65%, white);
+  :is(.dark &) {
+    background-color: color-mix(in oklch, var(--tertiary-container) 55%, transparent);
+  }
+}
+
+@utility mobile-tile-sky {
+  background-color: oklch(0.94 0.03 230);
+  :is(.dark &) {
+    background-color: oklch(0.28 0.04 230);
+  }
+}
+
+@utility mobile-tile-rose {
+  background-color: oklch(0.95 0.03 20);
+  :is(.dark &) {
+    background-color: oklch(0.28 0.04 20);
+  }
+}
+
+@utility mobile-wallet-card {
+  border-radius: 1.5rem;
+  aspect-ratio: 1.65 / 1;
+  color: white;
+  background:
+    linear-gradient(
+      135deg,
+      oklch(0.42 0.1 160) 0%,
+      oklch(0.35 0.08 180) 55%,
+      oklch(0.3 0.06 200) 100%
+    );
+}
+
+@utility mobile-section-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--on-surface-variant);
 }

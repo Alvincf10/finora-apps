@@ -32,6 +32,8 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { walletPalette } from "@/components/mobile-ui";
 
 type Account = {
   _id: string;
@@ -226,7 +228,7 @@ export default function AccountsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
+        <div className="hidden min-w-0 md:block">
           <h1 className="font-heading text-3xl font-semibold">
             {t("accounts.title")}
           </h1>
@@ -354,47 +356,59 @@ export default function AccountsPage() {
       </div>
 
       <div className="space-y-3 md:hidden">
-        {accounts.map((a) => (
-          <Card key={a._id}>
-            <CardContent className="space-y-3 py-4">
+        {accounts.map((a, index) => (
+          <div key={a._id} className="space-y-2">
+            <div
+              className={cn(
+                "mobile-wallet-card flex flex-col justify-between bg-gradient-to-br p-5 shadow-sm",
+                walletPalette(index),
+                !a.isActive && "opacity-70"
+              )}
+            >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <p className="truncate font-medium">{a.name}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-white/70">
                     {a.type} · {a.currency}
                   </p>
+                  <p className="mt-1 truncate text-base font-semibold text-white">
+                    {a.name}
+                  </p>
                 </div>
-                <Badge variant={a.isActive ? "secondary" : "outline"}>
+                <Badge
+                  variant="secondary"
+                  className="shrink-0 border-0 bg-white/20 text-white"
+                >
                   {a.isActive ? t("common.active") : t("common.archived")}
                 </Badge>
               </div>
-              <p
-                className={`font-mono text-lg ${
-                  isCreditCard(a.type)
-                    ? "text-amber-800 dark:text-amber-300"
-                    : "text-emerald-800 dark:text-emerald-300"
-                }`}
-              >
-                {isCreditCard(a.type)
-                  ? `${t("accounts.outstanding")}: ${formatMoney(a.currentBalance, a.currency, intlLocale)}`
-                  : formatMoney(a.currentBalance, a.currency, intlLocale)}
-              </p>
-              {isCreditCard(a.type) ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("accounts.creditLimit")}:{" "}
-                  {formatMoney(a.creditLimit ?? 0, a.currency, intlLocale)}
-                  {" · "}
-                  {t("accounts.statementDue")}:{" "}
-                  {formatMoney(
-                    a.statementDueAmount ?? 0,
-                    a.currency,
-                    intlLocale
-                  )}
+              <div>
+                <p className="text-[11px] text-white/70">
+                  {isCreditCard(a.type)
+                    ? t("accounts.outstanding")
+                    : t("accounts.balance")}
                 </p>
-              ) : null}
+                <p className="font-heading text-2xl font-semibold tracking-tight text-white">
+                  {formatMoney(a.currentBalance, a.currency, intlLocale)}
+                </p>
+                {isCreditCard(a.type) ? (
+                  <p className="mt-1 text-[11px] text-white/70">
+                    {t("accounts.creditLimit")}:{" "}
+                    {formatMoney(a.creditLimit ?? 0, a.currency, intlLocale)}
+                    {" · "}
+                    {t("accounts.statementDue")}:{" "}
+                    {formatMoney(
+                      a.statementDueAmount ?? 0,
+                      a.currency,
+                      intlLocale
+                    )}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <div className="px-1">
               <AccountActions account={a} />
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         ))}
       </div>
 

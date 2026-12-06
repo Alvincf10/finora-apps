@@ -586,11 +586,24 @@ export default function PaydayAllocationPage() {
   }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 pb-36 sm:pb-8">
+    <div className="mx-auto max-w-3xl space-y-5 pb-44 sm:pb-8">
       {/* Header */}
       <div className="space-y-3">
+        {data ? (
+          <p className="text-sm text-on-surface-variant sm:hidden">
+            {t("paydayAllocation.cycle", { label: data.cycle.label })}
+            {data.existingStatus ? (
+              <>
+                {" · "}
+                <span className="font-medium text-foreground">
+                  {data.existingStatus}
+                </span>
+              </>
+            ) : null}
+          </p>
+        ) : null}
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="hidden min-w-0 sm:block">
             <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
               {t("paydayAllocation.title")}
             </h1>
@@ -717,18 +730,18 @@ export default function PaydayAllocationPage() {
       {/* Hero status */}
       <Card
         className={cn(
-          "overflow-hidden border-0 shadow-sm",
+          "overflow-hidden border-0 shadow-none max-md:rounded-[1.75rem]",
           underfunded
             ? "bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-950/40 dark:to-orange-950/20"
             : remaining === 0
-              ? "bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/20"
-              : "bg-gradient-to-br from-primary/10 to-emerald-50 dark:from-primary/20 dark:to-emerald-950/20"
+              ? "mobile-hero"
+              : "mobile-hero"
         )}
       >
-        <CardContent className="space-y-4 p-4 sm:p-5">
+        <CardContent className="space-y-4 p-5 sm:p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <p className="text-xs font-medium tracking-wide text-on-surface-variant uppercase">
                 {t("paydayAllocation.totalIn")}
               </p>
               <p className="font-heading mt-0.5 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
@@ -785,7 +798,7 @@ export default function PaydayAllocationPage() {
 
       {/* Inputs: salary + cash */}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Card>
+        <Card className="max-md:mobile-tile-mint">
           <CardHeader className="space-y-1 p-4 pb-2">
             <CardDescription className="flex items-center gap-1.5">
               <Wallet className="size-3.5" />
@@ -827,7 +840,7 @@ export default function PaydayAllocationPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="max-md:mobile-tile-sky">
           <CardHeader className="space-y-1 p-4 pb-2">
             <CardDescription>{t("paydayAllocation.startingCash")}</CardDescription>
             <CardTitle className="font-mono text-xl tabular-nums">
@@ -875,7 +888,7 @@ export default function PaydayAllocationPage() {
 
                 <Card
                   className={cn(
-                    "relative border-l-4 shadow-sm transition-opacity",
+                    "relative border-l-4 shadow-sm transition-opacity max-md:rounded-[1.35rem] max-md:shadow-none",
                     STEP_ACCENT[step.id],
                     step.locked && "opacity-60"
                   )}
@@ -1141,9 +1154,9 @@ export default function PaydayAllocationPage() {
         </div>
       )}
 
-      {/* Mobile sticky actions — above bottom tab bar */}
-      <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-40 border-t bg-background/95 p-3 backdrop-blur supports-backdrop-filter:bg-background/80 sm:hidden">
-        <div className="mx-auto flex max-w-3xl gap-2">
+      {/* Mobile sticky actions — above soft bottom tab bar */}
+      <div className="fixed inset-x-0 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-40 px-3 sm:hidden">
+        <div className="mx-auto flex max-w-3xl gap-2 rounded-[1.35rem] bg-surface-container-lowest/95 p-2 shadow-[0_8px_28px_color-mix(in_oklch,var(--foreground)_10%,transparent)] ring-1 ring-black/[0.04] backdrop-blur-xl dark:bg-surface-container/95 dark:ring-white/10">
           <Button
             variant="outline"
             className="h-11 flex-1 touch-manipulation"

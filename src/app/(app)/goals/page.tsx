@@ -303,7 +303,7 @@ export default function GoalsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="hidden md:block">
           <h1 className="font-heading text-3xl font-semibold">
             {t("goals.title")}
           </h1>
@@ -316,7 +316,13 @@ export default function GoalsPage() {
             if (v) setFormCurrency("IDR");
           }}
         >
-          <DialogTrigger render={<Button />}>{t("goals.add")}</DialogTrigger>
+          <DialogTrigger
+            render={
+              <Button className="w-full touch-manipulation sm:w-auto" />
+            }
+          >
+            {t("goals.add")}
+          </DialogTrigger>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>{t("goals.newGoal")}</DialogTitle>
@@ -366,11 +372,11 @@ export default function GoalsPage() {
         </Dialog>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 md:gap-4">
         {goals.map((goal) => {
           const progress = percent(goal.currentAmount, goal.targetAmount);
           return (
-            <Card key={goal._id}>
+            <Card key={goal._id} className="max-md:mobile-tile-sky">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
                   <span>{goal.name}</span>

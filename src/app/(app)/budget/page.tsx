@@ -199,7 +199,7 @@ export default function BudgetPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
+        <div className="hidden md:block">
           <h1 className="font-heading text-3xl font-semibold">
             {t("budget.title")}
           </h1>
@@ -210,8 +210,8 @@ export default function BudgetPage() {
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-2xl bg-card/80 p-1.5 ring-1 ring-border/70">
+        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
+          <div className="flex flex-1 items-center gap-1 rounded-[1.35rem] bg-surface-container-lowest p-1.5 md:flex-none dark:bg-surface-container">
             <Button
               type="button"
               variant="ghost"
@@ -310,16 +310,28 @@ export default function BudgetPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 md:gap-4">
         {rows.length === 0 ? (
-          <Card>
-            <CardContent className="pt-6 text-sm text-muted-foreground">
-              {t("budget.empty")}
-            </CardContent>
-          </Card>
+          <div className="mobile-tile px-4 py-8 text-sm text-on-surface-variant md:contents">
+            <Card className="hidden md:block">
+              <CardContent className="pt-6 text-sm text-muted-foreground">
+                {t("budget.empty")}
+              </CardContent>
+            </Card>
+            <span className="md:hidden">{t("budget.empty")}</span>
+          </div>
         ) : (
           rows.map((row) => (
-            <Card key={row.id}>
+            <Card
+              key={row.id}
+              className={
+                row.overBudget
+                  ? "md:border-destructive/30 max-md:bg-[color-mix(in_oklch,var(--destructive)_8%,white)] dark:max-md:bg-[color-mix(in_oklch,var(--destructive)_18%,transparent)]"
+                  : row.warnBudget
+                    ? "max-md:mobile-tile-sand"
+                    : "max-md:mobile-tile-mint"
+              }
+            >
               <CardHeader>
                 <CardTitle className="flex items-center justify-between text-lg">
                   <span>{row.categoryName}</span>
@@ -369,7 +381,12 @@ export default function BudgetPage() {
                     onOpenChange={(v) => setEditOpen(v ? row.id : null)}
                   >
                     <DialogTrigger
-                      render={<Button variant="outline" className="flex-1" />}
+                      render={
+                        <Button
+                          variant="outline"
+                          className="flex-1 touch-manipulation"
+                        />
+                      }
                     >
                       {t("common.edit")}
                     </DialogTrigger>

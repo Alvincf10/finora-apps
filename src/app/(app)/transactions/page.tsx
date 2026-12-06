@@ -580,7 +580,7 @@ export default function TransactionsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
+        <div className="hidden min-w-0 md:block">
           <h1 className="font-heading text-3xl font-semibold">
             {t("transactions.title")}
           </h1>
@@ -799,7 +799,7 @@ export default function TransactionsPage() {
         </Dialog>
       </div>
 
-      <Card>
+      <Card className="max-md:border-0 max-md:bg-surface-container-lowest max-md:shadow-none dark:max-md:bg-surface-container">
         <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-4">
           <CardTitle>{t("transactions.filters")}</CardTitle>
           <p className="text-sm text-muted-foreground tabular-nums">
@@ -957,34 +957,35 @@ export default function TransactionsPage() {
         </CardContent>
       </Card>
 
-      {/* Mobile card list */}
-      <div className="space-y-3 md:hidden">
+      {/* Mobile clean list */}
+      <div className="space-y-2 md:hidden">
         {txs.length === 0 ? (
-          <Card>
-            <CardContent className="py-8 text-center text-sm text-muted-foreground">
-              {loading ? t("common.loading") : t("transactions.empty")}
-            </CardContent>
-          </Card>
+          <div className="mobile-tile px-4 py-8 text-center text-sm text-on-surface-variant">
+            {loading ? t("common.loading") : t("transactions.empty")}
+          </div>
         ) : (
           txs.map((tx) => (
-            <Card key={tx._id}>
-              <CardContent className="flex items-start justify-between gap-3 py-4">
-                <div className="min-w-0 space-y-1">
-                  <p className="truncate font-medium">{txLabel(tx)}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {formatTxDate(tx.date, intlLocale)} · {txMeta(tx, t)}
-                  </p>
-                  <p className={`font-mono text-base ${amountClass(tx.type)}`}>
-                    {amountPrefix(tx.type)}
-                    {money(tx.amount, tx.currency)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 flex-col gap-1">
+            <div
+              key={tx._id}
+              className="mobile-tile flex items-center gap-3 px-4 py-3"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{txLabel(tx)}</p>
+                <p className="truncate text-xs text-on-surface-variant">
+                  {formatTxDate(tx.date, intlLocale)} · {txMeta(tx, t)}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className={`font-mono text-sm font-medium ${amountClass(tx.type)}`}>
+                  {amountPrefix(tx.type)}
+                  {money(tx.amount, tx.currency)}
+                </p>
+                <div className="mt-1 flex justify-end gap-1">
                   {tx.type !== "TRANSFER" ? (
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="touch-manipulation"
+                      className="h-8 px-2 touch-manipulation text-xs"
                       onClick={() => openEdit(tx)}
                     >
                       {t("common.edit")}
@@ -993,14 +994,14 @@ export default function TransactionsPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="touch-manipulation"
+                    className="h-8 px-2 touch-manipulation text-xs"
                     onClick={() => setDeleteTarget(tx)}
                   >
                     {t("common.delete")}
                   </Button>
                 </div>
-              </CardContent>
-            </Card>
+              </div>
+            </div>
           ))
         )}
       </div>

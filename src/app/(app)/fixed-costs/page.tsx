@@ -244,7 +244,7 @@ export default function FixedCostsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div className="hidden md:block">
           <h1 className="font-heading text-3xl font-semibold">
             {t("fixedCosts.title")}
           </h1>
@@ -257,6 +257,13 @@ export default function FixedCostsPage() {
             </p>
           ) : null}
         </div>
+        {items[0]?.cycleLabel ? (
+          <p className="w-full text-xs text-on-surface-variant md:hidden">
+            {t("dashboard.ccPeriodHint", {
+              label: items[0].cycleLabel,
+            })}
+          </p>
+        ) : null}
         <Dialog
           open={open}
           onOpenChange={(v) => {
@@ -264,7 +271,11 @@ export default function FixedCostsPage() {
             if (v) setFormCurrency("IDR");
           }}
         >
-          <DialogTrigger render={<Button />}>
+          <DialogTrigger
+            render={
+              <Button className="w-full touch-manipulation sm:w-auto" />
+            }
+          >
             {t("fixedCosts.add")}
           </DialogTrigger>
           <DialogContent>
@@ -331,10 +342,10 @@ export default function FixedCostsPage() {
       </div>
 
       {activeTotal > 0 ? (
-        <Card>
+        <Card className="max-md:mobile-hero max-md:border-0 max-md:shadow-none">
           <CardHeader className="pb-2">
             <CardDescription>{t("fixedCosts.totalActive")}</CardDescription>
-            <CardTitle className="font-mono text-2xl">
+            <CardTitle className="font-heading font-mono text-2xl tracking-tight">
               {formatMoney(activeTotal, "IDR", intlLocale)}
               {t("fixedCosts.perMonth")}
             </CardTitle>
@@ -342,14 +353,14 @@ export default function FixedCostsPage() {
         </Card>
       ) : null}
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-3 md:grid-cols-2 md:gap-4">
         {items.map((item) => (
           <Card
             key={item._id}
             className={
               item.paidThisCycle
-                ? "border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/20"
-                : undefined
+                ? "border-emerald-500/40 bg-emerald-50/40 max-md:mobile-tile-mint dark:bg-emerald-950/20"
+                : "max-md:mobile-tile-sand"
             }
           >
             <CardHeader>
@@ -368,12 +379,15 @@ export default function FixedCostsPage() {
                   </Badge>
                 </div>
               </CardTitle>
-              <CardDescription>
+              <CardDescription className="flex items-center gap-2">
+                <span className="inline-flex size-8 items-center justify-center rounded-xl bg-surface-container-high text-xs font-semibold text-foreground dark:bg-surface-container-highest">
+                  {item.dueDay}
+                </span>
                 {t("fixedCosts.dueEvery", { day: item.dueDay })}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="font-mono text-xl">
+              <p className="font-heading font-mono text-xl tracking-tight">
                 {formatMoney(item.amount, item.currency, intlLocale)}
               </p>
               {item.paidThisCycle && item.paidFromAccountName ? (
