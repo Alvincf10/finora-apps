@@ -9,6 +9,7 @@ import { Account } from "@/models/Account";
 import { Category } from "@/models/Category";
 import { Debt } from "@/models/Debt";
 import { FixedCost } from "@/models/FixedCost";
+import { PaydayAllocation } from "@/models/PaydayAllocation";
 import { Transaction } from "@/models/Transaction";
 import { User } from "@/models/User";
 import { recordDebtPayment } from "@/lib/financial/record-debt-payment";
@@ -247,6 +248,85 @@ describe("payday settle integration (test DB / memory)", () => {
     });
     expect(again.alreadyPaidThisCycle).toBe(true);
     expect(again.transactionId).toBe(payment.transactionId);
+  });
+
+  it("allows re-pay when allocation points at a deleted fixed-cost transaction", async () => {
+    const user = await seedUser(25);
+    const now = new Date(2026, 11, 1, 12); // 1 Dec 2026 — current cycle
+    const cycle = getPayCycleBounds(25, now);
+
+    const reserve = await Account.create({
+      userId: user._id,
+      name: "ATM Fixed cost",
+      type: "BANK",
+      currency: "IDR",
+      initialBalance: 500_000,
+      currentBalance: 500_000,
+      isActive: true,
+    });
+    await Category.create({
+      userId: user._id,
+      name: "Bills",
+      type: "EXPENSE",
+      isSystem: true,
+      isActive: true,
+    });
+    const cost = await FixedCost.create({
+      userId: user._id,
+      name: "Cursor",
+      amount: 379_000,
+      currency: "IDR",
+      dueDay: 30,
+      isActive: true,
+    });
+
+    const missingTxId = new mongoose.Types.ObjectId();
+    await PaydayAllocation.create({
+      userId: user._id,
+      cycleStart: cycle.start,
+      cycleEnd: cycle.end,
+      currency: "IDR",
+      salary: 0,
+      startingCash: 0,
+      status: "ACTIVE",
+      envelopes: [
+        {
+          key: `fixed:${cost._id.toString()}`,
+          label: "Cursor",
+          amount: 379_000,
+          source: "AUTO",
+          kind: "FIXED",
+          linkedFixedCostId: cost._id,
+          paid: true,
+          paidAt: now,
+          paymentTransactionId: missingTxId,
+        },
+      ],
+    });
+
+    const payment = await recordFixedCostPayment({
+      userId: user._id.toString(),
+      fixedCostId: cost._id.toString(),
+      accountId: reserve._id.toString(),
+      amount: 379_000,
+      target: "current",
+      now,
+      date: now,
+    });
+
+    expect(payment.alreadyPaidThisCycle).toBe(false);
+    expect(payment.transactionId).not.toBe(missingTxId.toString());
+    expect(payment.fundingBalance).toBe(121_000);
+
+    const healed = await PaydayAllocation.findOne({
+      userId: user._id,
+      cycleStart: cycle.start,
+    }).lean();
+    const env = healed?.envelopes.find(
+      (e: { key: string }) => e.key === `fixed:${cost._id.toString()}`
+    );
+    expect(env?.paid).toBe(true);
+    expect(String(env?.paymentTransactionId)).toBe(payment.transactionId);
   });
 
   it("does not use claimed/allocated as settle amount — posts envelope pay amount only", async () => {

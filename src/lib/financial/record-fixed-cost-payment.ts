@@ -130,14 +130,27 @@ export async function recordFixedCostPayment(
   if (settledEnv?.paymentTransactionId) {
     const txId = String(settledEnv.paymentTransactionId);
     const existingTx = await Transaction.findById(txId).lean();
-    return {
-      transactionId: txId,
-      fundingAccountId: existingTx?.accountId?.toString() ?? "",
-      fundingBalance: 0,
-      amount: existingTx?.amount ?? cost.amount,
-      envelopeKey,
-      alreadyPaidThisCycle: true,
-    };
+    if (existingTx) {
+      return {
+        transactionId: txId,
+        fundingAccountId: existingTx.accountId?.toString() ?? "",
+        fundingBalance: 0,
+        amount: existingTx.amount ?? cost.amount,
+        envelopeKey,
+        alreadyPaidThisCycle: true,
+      };
+    }
+    // Stale envelope pointer (tx deleted) — clear and allow a fresh payment.
+    await PaydayAllocation.updateOne(
+      { userId: input.userId, cycleStart: cycle.start, "envelopes.key": envelopeKey },
+      {
+        $set: {
+          "envelopes.$.paid": false,
+          "envelopes.$.paidAt": null,
+          "envelopes.$.paymentTransactionId": null,
+        },
+      }
+    );
   }
 
   // Also match ledger txs: in-cycle, or early settle before upcoming cycle starts.
