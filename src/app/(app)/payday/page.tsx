@@ -590,12 +590,12 @@ export default function PaydayAllocationPage() {
       {/* Header */}
       <div className="space-y-3">
         {data ? (
-          <p className="text-sm text-on-surface-variant sm:hidden">
+          <p className="text-sm text-muted-foreground sm:hidden">
             {t("paydayAllocation.cycle", { label: data.cycle.label })}
             {data.existingStatus ? (
               <>
                 {" · "}
-                <span className="font-medium text-foreground">
+                <span className="font-medium text-primary">
                   {data.existingStatus}
                 </span>
               </>
@@ -604,7 +604,7 @@ export default function PaydayAllocationPage() {
         ) : null}
         <div className="flex items-start justify-between gap-3">
           <div className="hidden min-w-0 sm:block">
-            <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight">
               {t("paydayAllocation.title")}
             </h1>
             {data ? (
@@ -613,7 +613,7 @@ export default function PaydayAllocationPage() {
                 {data.existingStatus ? (
                   <>
                     {" · "}
-                    <span className="font-medium text-foreground">
+                    <span className="font-medium text-primary">
                       {data.existingStatus}
                     </span>
                   </>
@@ -625,7 +625,7 @@ export default function PaydayAllocationPage() {
             <Button
               variant="outline"
               size="sm"
-              className="touch-manipulation"
+              className="touch-manipulation rounded-full"
               disabled={saving}
               onClick={() => onReset()}
             >
@@ -634,7 +634,7 @@ export default function PaydayAllocationPage() {
             </Button>
             <Button
               size="sm"
-              className="touch-manipulation"
+              className="touch-manipulation rounded-full"
               disabled={saving || envelopes.length === 0}
               onClick={() => onSave()}
             >
@@ -651,7 +651,7 @@ export default function PaydayAllocationPage() {
                 type="button"
                 size="sm"
                 variant={cycleTarget === "current" ? "default" : "outline"}
-                className="touch-manipulation"
+                className="touch-manipulation rounded-full"
                 disabled={loading || saving}
                 onClick={() => void switchTarget("current")}
               >
@@ -661,7 +661,7 @@ export default function PaydayAllocationPage() {
                 type="button"
                 size="sm"
                 variant={cycleTarget === "next" ? "default" : "outline"}
-                className="touch-manipulation"
+                className="touch-manipulation rounded-full"
                 disabled={loading || saving}
                 onClick={() => void switchTarget("next")}
               >

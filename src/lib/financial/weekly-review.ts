@@ -80,6 +80,13 @@ export type WeeklyAdvice = {
   priority: "HIGH" | "MEDIUM" | "LOW";
 };
 
+export type WeeklyTrendPoint = {
+  offset: number;
+  label: string;
+  shortLabel: string;
+  expenses: number;
+};
+
 export type WeeklyReview = {
   offset: number;
   label: string;
@@ -95,10 +102,21 @@ export type WeeklyReview = {
     amount: number;
     topItems: WeeklyTopItem[];
   }>;
+  /** All categories with spend/signals this week (for breakdown table). */
+  categories: WeeklyCategoryRow[];
   overCategories: WeeklyCategoryRow[];
   advice: WeeklyAdvice[];
   currency: Currency;
   daysLeftInMonth: number;
+  /** Calendar range for remaining days context (e.g. "21 Des – 31 Des 2026"). */
+  remainingDaysRange: string | null;
+  /**
+   * Month-to-date spend vs sum of monthly category budgets (0–100+).
+   * Null when no budgets exist for the week’s month.
+   */
+  budgetPacePercent: number | null;
+  /** Last 4 weeks ending at the selected week (oldest → newest). */
+  weekTrend: WeeklyTrendPoint[];
   /**
    * When debitMode CC exists: remaining available credit that funds next-week
    * envelopes. Null = no debitMode card (history fallback).
@@ -379,6 +397,45 @@ function totalOf(map: Map<string, number>) {
   return sum;
 }
 
+const MONTH_SHORT_ID = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+] as const;
+
+/** Compact week label for charts (Jakarta calendar days). */
+export function shortWeekLabel(start: Date, end: Date): string {
+  const s = jakartaParts(start);
+  const e = jakartaParts(new Date(end.getTime() - 1));
+  const sm = MONTH_SHORT_ID[s.month - 1];
+  const em = MONTH_SHORT_ID[e.month - 1];
+  if (s.month === e.month && s.year === e.year) {
+    return `${s.day}–${e.day} ${em}`;
+  }
+  return `${s.day} ${sm}–${e.day} ${em}`;
+}
+
+function remainingDaysRangeLabel(
+  daysLeft: number,
+  now = new Date()
+): string | null {
+  if (daysLeft <= 0) return null;
+  const p = jakartaParts(now);
+  const dim = daysInMonth(p.year, p.month);
+  const fromDay = Math.min(p.day + 1, dim);
+  const sm = MONTH_SHORT_ID[p.month - 1];
+  return `${fromDay} ${sm} – ${dim} ${sm} ${p.year}`;
+}
+
 export async function getWeeklyReview(
   userId: string,
   weekOffset = 0,
@@ -388,15 +445,25 @@ export async function getWeeklyReview(
   const prev = getWeekBounds(weekOffset - 1, now);
   const prev2 = getWeekBounds(weekOffset - 2, now);
 
-  const [weekAgg, prevByCat, prev2ByCat, accounts, paydayDay, cards] =
-    await Promise.all([
-      aggregateWeekExpenses(userId, week.start, week.end),
-      sumExpensesByCategory(userId, prev.start, prev.end),
-      sumExpensesByCategory(userId, prev2.start, prev2.end),
-      Account.find({ userId, isActive: true }).lean(),
-      getUserPaydayDay(userId),
-      getCreditCardsForUser(userId),
-    ]);
+  const prev3 = getWeekBounds(weekOffset - 3, now);
+
+  const [
+    weekAgg,
+    prevByCat,
+    prev2ByCat,
+    prev3ByCat,
+    accounts,
+    paydayDay,
+    cards,
+  ] = await Promise.all([
+    aggregateWeekExpenses(userId, week.start, week.end),
+    sumExpensesByCategory(userId, prev.start, prev.end),
+    sumExpensesByCategory(userId, prev2.start, prev2.end),
+    sumExpensesByCategory(userId, prev3.start, prev3.end),
+    Account.find({ userId, isActive: true }).lean(),
+    getUserPaydayDay(userId),
+    getCreditCardsForUser(userId),
+  ]);
   const weekByCat = weekAgg.byCategory;
   const weekFixedByCat = weekAgg.fixedByCategory;
   const weekTopItems = weekAgg.topByCategory;
@@ -686,6 +753,28 @@ export async function getWeeklyReview(
     });
   }
 
+  const totalMonthlyBudget = budgets.reduce(
+    (sum, b) => sum + (b.amount as number),
+    0
+  );
+  const mtdExpenses = totalOf(mtdByCat);
+  const budgetPacePercent =
+    totalMonthlyBudget > 0 ? percent(mtdExpenses, totalMonthlyBudget) : null;
+
+  const weekTrendBounds = [prev3, prev2, prev, week];
+  const weekTrendTotals = [
+    totalOf(prev3ByCat),
+    totalOf(prev2ByCat),
+    prevExpenses,
+    expenses,
+  ];
+  const weekTrend: WeeklyTrendPoint[] = weekTrendBounds.map((bounds, i) => ({
+    offset: weekOffset - (3 - i),
+    label: bounds.label,
+    shortLabel: shortWeekLabel(bounds.start, bounds.end),
+    expenses: weekTrendTotals[i] ?? 0,
+  }));
+
   return {
     offset: weekOffset,
     label: week.label,
@@ -700,10 +789,14 @@ export async function getWeeklyReview(
       amount: r.weekAmount,
       topItems: r.topItems,
     })),
+    categories: rows,
     overCategories,
     advice: advice.slice(0, 6),
     currency,
     daysLeftInMonth,
+    remainingDaysRange: remainingDaysRangeLabel(daysLeftInMonth, now),
+    budgetPacePercent,
+    weekTrend,
     ccHeadroom: hasDebitMode ? ccHeadroom : null,
     weeklyCcPool: ccAlloc ? ccAlloc.weeklyPool : null,
   };
@@ -766,8 +859,11 @@ export function formatWeeklyReportWaText(review: WeeklyReview): string {
 
 /** Detect pull commands like "report minggu", "rekap minggu". */
 export function parseWeeklyReportQuery(text: string): boolean {
-  const t = text.trim().toLowerCase().replace(/\s+/g, " ");
-  if (!t) return false;
+  const raw = text.trim();
+  if (!raw) return false;
+  // Bot report / help bodies are multi-line or long — only short pull commands.
+  if (raw.includes("\n") || raw.length > 80) return false;
+  const t = raw.toLowerCase().replace(/\s+/g, " ");
   if (
     /\b(report|rekap|laporan|ringkasan)\b/.test(t) &&
     /\b(minggu|weekly|pekan)\b/.test(t)

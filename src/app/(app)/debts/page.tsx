@@ -3,13 +3,29 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import {
+  CalendarDays,
+  Calculator,
+  ChevronRight,
+  Coins,
+  Layers,
+  MoreVertical,
+  Plus,
+  Wallet,
+  Zap,
+} from "lucide-react";
 import { api } from "@/lib/client-api";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
+import {
+  debtProgressPct,
+  portfolioFilterMatch,
+  resolveDebtVisual,
+  upcomingPayStatus,
+} from "@/lib/debt-ui";
 import type { Currency, DebtKind } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { CurrencyAmountInput } from "@/components/currency-amount-input";
 import {
   Dialog,
@@ -18,15 +34,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { useI18n } from "@/components/i18n-provider";
-
+import { cn } from "@/lib/utils";
 
 type Debt = {
   _id: string;
@@ -87,6 +96,8 @@ type SimContext = {
   debtsDue?: DebtsDueThisPeriod;
 };
 
+type PortfolioFilter = "all" | "active" | "completed";
+
 const TENOR_PRESETS = [1, 3, 6, 9, 12, 18, 24];
 
 function toDateInput(value?: string) {
@@ -94,7 +105,6 @@ function toDateInput(value?: string) {
   return new Date(value).toISOString().slice(0, 10);
 }
 
-/** Monthly cicilan for selected tenor (minor units). */
 function monthlyForTenor(remainingAmount: number, months: number) {
   if (remainingAmount <= 0 || months <= 0) return 0;
   return Math.ceil(remainingAmount / months);
@@ -111,12 +121,6 @@ function defaultTenor(debt: Debt) {
   return 6;
 }
 
-function progressPct(debt: Debt) {
-  if (debt.originalAmount <= 0) return 0;
-  const paid = Math.max(0, debt.originalAmount - debt.remainingAmount);
-  return Math.min(100, Math.round((paid / debt.originalAmount) * 100));
-}
-
 function statusLabel(
   status: string,
   t: (key: string, params?: Record<string, string | number>) => string
@@ -127,15 +131,6 @@ function statusLabel(
   return status;
 }
 
-function kindLabel(
-  kind: DebtKind | undefined,
-  t: (key: string, params?: Record<string, string | number>) => string
-) {
-  if (kind === "MORTGAGE") return t("debts.kindMortgage");
-  if (kind === "OTHER") return t("debts.kindOther");
-  return t("debts.kindConsumer");
-}
-
 export default function DebtsPage() {
   const { t, intlLocale } = useI18n();
   const [debts, setDebts] = useState<Debt[]>([]);
@@ -143,16 +138,15 @@ export default function DebtsPage() {
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Debt | null>(null);
   const [formCurrency, setFormCurrency] = useState<Currency>("IDR");
   const [createMonths, setCreateMonths] = useState(6);
   const [createAmountMajor, setCreateAmountMajor] = useState(0);
-
-  /** Live tenor simulation per debt (not yet saved). */
   const [tenorByDebt, setTenorByDebt] = useState<Record<string, number>>({});
   const [savingTenor, setSavingTenor] = useState<string | null>(null);
-
   const [simCtx, setSimCtx] = useState<SimContext | null>(null);
+  const [filter, setFilter] = useState<PortfolioFilter>("active");
 
   const money = (amount: number, currency: Currency) =>
     formatMoney(amount, currency, intlLocale);
@@ -184,7 +178,6 @@ export default function DebtsPage() {
     load().catch((e) => toast.error(e.message));
   }, []);
 
-  /** Payment-aware remaining due — same source as Dashboard installments. */
   const dueByDebtId = useMemo(() => {
     const map = new Map<string, DebtDueItem>();
     for (const item of simCtx?.debtsDue?.items ?? []) {
@@ -194,13 +187,11 @@ export default function DebtsPage() {
   }, [simCtx?.debtsDue?.items]);
 
   const thisMonthByCurrency = useMemo(() => {
-    // Once simulate has loaded, always trust payment-aware totals (even if empty).
     if (simCtx?.debtsDue) {
       return simCtx.debtsDue.byCurrency
         .filter((b) => b.totalRemaining > 0 || b.totalDue > 0)
         .map((b) => [b.currency, b.totalRemaining] as [Currency, number]);
     }
-    // Fallback before simulate loads: live tenor preview (no payments applied).
     const map = new Map<Currency, number>();
     for (const debt of debts) {
       if (debt.status !== "ACTIVE" || debt.remainingAmount <= 0) continue;
@@ -211,20 +202,82 @@ export default function DebtsPage() {
     return [...map.entries()];
   }, [debts, tenorByDebt, simCtx?.debtsDue]);
 
-  const unpaidDueCount = useMemo(() => {
-    const items = simCtx?.debtsDue?.items ?? [];
-    if (items.length > 0) {
-      return items.filter((d) => d.remainingDue > 0).length;
+  const primaryCurrency = simCtx?.currency ?? "IDR";
+  const dueThisCycle =
+    thisMonthByCurrency.find(([c]) => c === primaryCurrency)?.[1] ??
+    thisMonthByCurrency[0]?.[1] ??
+    0;
+
+  const totalRemaining = useMemo(
+    () =>
+      activeDebts
+        .filter((d) => d.currency === primaryCurrency)
+        .reduce((s, d) => s + d.remainingAmount, 0),
+    [activeDebts, primaryCurrency]
+  );
+
+  const monthlyInstallments = useMemo(() => {
+    let sum = 0;
+    for (const debt of activeDebts) {
+      if (debt.currency !== primaryCurrency) continue;
+      const months = tenorByDebt[debt._id] ?? defaultTenor(debt);
+      const dueItem = dueByDebtId.get(debt._id);
+      const dirty =
+        debt.installmentMonths !== months ||
+        ((debt.plannedPayment ?? debt.minimumPayment ?? 0) === 0 &&
+          months > 0);
+      const monthly = monthlyForTenor(debt.remainingAmount, months);
+      sum += dirty
+        ? monthly
+        : (dueItem?.monthlyPayment ??
+          debt.plannedPayment ??
+          debt.minimumPayment ??
+          monthly);
     }
-    return activeDebts.filter((d) => d.remainingAmount > 0).length;
-  }, [simCtx?.debtsDue?.items, activeDebts]);
+    return sum;
+  }, [activeDebts, primaryCurrency, tenorByDebt, dueByDebtId]);
+
+  const progress = useMemo(() => {
+    const scoped = debts.filter((d) => d.currency === primaryCurrency);
+    const original = scoped.reduce((s, d) => s + d.originalAmount, 0);
+    const remaining = scoped
+      .filter((d) => d.status === "ACTIVE")
+      .reduce((s, d) => s + d.remainingAmount, 0);
+    const paid = Math.max(0, original - remaining);
+    const pct = debtProgressPct(original, remaining);
+    return { original, remaining, paid, pct };
+  }, [debts, primaryCurrency]);
+
+  const upcoming = useMemo(() => {
+    const items = [...(simCtx?.debtsDue?.items ?? [])].sort((a, b) => {
+      const ad = a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
+      const bd = b.dueDate ? new Date(b.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
+      return ad - bd || a.name.localeCompare(b.name);
+    });
+    return items;
+  }, [simCtx?.debtsDue?.items]);
+
+  const portfolio = useMemo(
+    () => debts.filter((d) => portfolioFilterMatch(d.status, filter)),
+    [debts, filter]
+  );
+
+  const counts = useMemo(
+    () => ({
+      all: debts.length,
+      active: debts.filter((d) => d.status === "ACTIVE").length,
+      completed: debts.filter(
+        (d) => d.status === "PAID" || d.status === "CANCELLED"
+      ).length,
+    }),
+    [debts]
+  );
 
   function setTenor(debtId: string, months: number) {
     const safe = Math.min(600, Math.max(1, Math.floor(months) || 1));
     setTenorByDebt((prev) => ({ ...prev, [debtId]: safe }));
   }
 
-  /** Persist cicilan so Dashboard / pay-cycle use monthly amount, not full remaining. */
   async function saveCicilan(debt: Debt, monthsOverride?: number) {
     const months =
       monthsOverride ?? tenorByDebt[debt._id] ?? defaultTenor(debt);
@@ -249,15 +302,12 @@ export default function DebtsPage() {
       );
       await load();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("common.failed")
-      );
+      toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
       setSavingTenor(null);
     }
   }
 
-  /** Preview only — does not PATCH debt until user confirms Save. */
   function pickTenor(debt: Debt, months: number) {
     setTenor(debt._id, months);
   }
@@ -296,9 +346,7 @@ export default function DebtsPage() {
       setCreateMonths(6);
       await load();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("common.failed")
-      );
+      toast.error(error instanceof Error ? error.message : t("common.failed"));
     }
   }
 
@@ -318,8 +366,6 @@ export default function DebtsPage() {
           ? toMinorUnits(monthlyRaw, debt.currency)
           : months
             ? monthlyForTenor(
-                // remaining after original correction is handled server-side;
-                // for preview use current remaining ratio approximation
                 debt.remainingAmount > 0
                   ? Math.round(
                       (originalAmount * debt.remainingAmount) /
@@ -344,11 +390,10 @@ export default function DebtsPage() {
       });
       toast.success(t("debts.updated"));
       setEditOpen(null);
+      setMenuOpen(null);
       await load();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("common.failed")
-      );
+      toast.error(error instanceof Error ? error.message : t("common.failed"));
     }
   }
 
@@ -370,9 +415,7 @@ export default function DebtsPage() {
       setPayOpen(null);
       await load();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("common.failed")
-      );
+      toast.error(error instanceof Error ? error.message : t("common.failed"));
     }
   }
 
@@ -382,11 +425,10 @@ export default function DebtsPage() {
       await api(`/api/debts/${deleteTarget._id}`, { method: "DELETE" });
       toast.success(t("debts.deleted"));
       setDeleteTarget(null);
+      setMenuOpen(null);
       await load();
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t("common.failed")
-      );
+      toast.error(error instanceof Error ? error.message : t("common.failed"));
     }
   }
 
@@ -398,34 +440,51 @@ export default function DebtsPage() {
         )
       : 0;
 
-  const spare = simCtx?.spareCashFlow ?? 0;
-  const primaryCurrency = simCtx?.currency ?? "IDR";
-  const primaryThisMonth =
-    thisMonthByCurrency.find(([c]) => c === primaryCurrency)?.[1] ??
-    thisMonthByCurrency[0]?.[1] ??
-    0;
-  const affordOk = spare <= 0 || primaryThisMonth <= spare;
+  function formatDue(date?: string) {
+    if (!date) return "—";
+    return new Date(date).toLocaleDateString(intlLocale, {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  }
+
+  function payStatusLabel(status: ReturnType<typeof upcomingPayStatus>) {
+    if (status === "paid") return t("debts.payStatusPaid");
+    if (status === "overdue") return t("debts.payStatusOverdue");
+    if (status === "dueSoon") return t("debts.payStatusDueSoon");
+    return t("debts.payStatusUpcoming");
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-8 md:space-y-6">
+      {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="hidden md:block">
-          <h1 className="font-heading text-3xl font-semibold">
+        <div className="min-w-0">
+          <h1 className="font-heading text-3xl font-semibold tracking-tight md:text-4xl">
             {t("debts.title")}
           </h1>
-          <p className="text-muted-foreground">{t("debts.subtitle")}</p>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            {t("debts.subtitle")}
+          </p>
+          {simCtx?.cycleLabel ? (
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
+              <CalendarDays className="size-3.5" />
+              {simCtx.cycleLabel}
+            </p>
+          ) : null}
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto md:justify-end">
           <Button
             variant="outline"
-            className="flex-1 touch-manipulation sm:flex-none"
+            className="flex-1 rounded-full touch-manipulation sm:flex-none"
             render={<Link href="/debts/crush" />}
           >
             {t("debts.crushPlan")}
           </Button>
           <Button
             variant="outline"
-            className="flex-1 touch-manipulation sm:flex-none"
+            className="flex-1 rounded-full touch-manipulation sm:flex-none"
             render={<Link href="/debts/history" />}
           >
             {t("debts.historyTitle")}
@@ -443,10 +502,11 @@ export default function DebtsPage() {
           >
             <DialogTrigger
               render={
-                <Button className="w-full touch-manipulation sm:w-auto" />
+                <Button className="gap-1.5 rounded-full touch-manipulation" />
               }
             >
-              {t("debts.add")}
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">{t("debts.add")}</span>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
@@ -537,7 +597,7 @@ export default function DebtsPage() {
                   <Label>{t("debts.firstDueOptional")}</Label>
                   <Input name="dueDate" type="date" />
                 </div>
-                <Button type="submit" className="w-full">
+                <Button type="submit" className="w-full rounded-full">
                   {t("common.create")}
                 </Button>
               </form>
@@ -546,119 +606,358 @@ export default function DebtsPage() {
         </div>
       </div>
 
-      {thisMonthByCurrency.length > 0 ? (
-        <Card className="border-primary/25 bg-gradient-to-br from-primary/5 via-background to-background max-md:mobile-hero max-md:border-0 max-md:shadow-none">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-xl">{t("debts.payThisMonth")}</CardTitle>
-            <CardDescription>
-              {t("debts.payThisMonthDesc")}
-              {simCtx?.cycleLabel
-                ? ` · ${t("dashboard.ccPeriodHint", {
-                    label: simCtx.cycleLabel,
-                  })}`
-                : null}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="flex flex-wrap items-end justify-between gap-3">
-              <div>
-                {thisMonthByCurrency.map(([currency, total]) => (
-                  <p
-                    key={currency}
-                    className="font-heading text-3xl font-semibold tracking-tight"
-                  >
-                    {money(total, currency)}
-                  </p>
-                ))}
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {t("debts.fromUnpaidBills", {
-                    count: unpaidDueCount,
-                  })}
-                </p>
-              </div>
-              {simCtx && simCtx.spareCashFlow > 0 ? (
-                <div className="text-right text-sm">
-                  <p className="text-muted-foreground">
-                    {t("debts.estimatedCashLeft")}
-                  </p>
-                  <p className="font-mono">
-                    {money(simCtx.spareCashFlow, simCtx.currency)}
-                  </p>
-                  <Badge
-                    className="mt-1"
-                    variant={affordOk ? "secondary" : "outline"}
-                  >
-                    {affordOk
-                      ? t("debts.withinBudget")
-                      : t("debts.overSpare")}
-                  </Badge>
-                </div>
-              ) : null}
+      {/* KPI */}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="finora-surface p-4">
+          <div className="mb-2 flex size-9 items-center justify-center rounded-xl bg-destructive/15 text-destructive">
+            <Layers className="size-4" />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("debts.kpiRemaining")}
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+            {money(totalRemaining, primaryCurrency)}
+          </p>
+        </div>
+        <div className="finora-surface p-4">
+          <div className="mb-2 flex size-9 items-center justify-center rounded-xl bg-warning/15 text-warning">
+            <CalendarDays className="size-4" />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("debts.kpiDueCycle")}
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+            {money(dueThisCycle, primaryCurrency)}
+          </p>
+        </div>
+        <div className="finora-surface p-4">
+          <div className="mb-2 flex size-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+            <Wallet className="size-4" />
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("debts.kpiMonthly")}
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+            {money(monthlyInstallments, primaryCurrency)}
+          </p>
+        </div>
+        <div className="finora-surface border-primary/30 bg-primary/10 p-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex size-9 items-center justify-center rounded-xl bg-primary/20 text-primary">
+              <Coins className="size-4" />
             </div>
-          </CardContent>
-        </Card>
-      ) : null}
+            <span className="text-xl font-semibold tabular-nums text-primary md:text-2xl">
+              {progress.pct}%
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("debts.kpiProgress")}
+          </p>
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{ width: `${Math.min(progress.pct, 100)}%` }}
+            />
+          </div>
+          <p className="mt-2 text-[11px] tabular-nums text-muted-foreground">
+            {money(progress.paid, primaryCurrency)} /{" "}
+            {money(progress.original, primaryCurrency)}
+          </p>
+        </div>
+      </div>
 
-      <div className="grid gap-3 md:grid-cols-2 md:gap-4">
-        {activeDebts.map((debt) => {
-          const months = tenorByDebt[debt._id] ?? defaultTenor(debt);
-          const monthly = monthlyForTenor(debt.remainingAmount, months);
-          const savedMonthly =
-            debt.plannedPayment ?? debt.minimumPayment ?? 0;
-          const dirty =
-            debt.status === "ACTIVE" &&
-            (debt.installmentMonths !== months ||
-              (savedMonthly > 0 && savedMonthly !== monthly) ||
-              savedMonthly === 0);
-          const dueItem = dueByDebtId.get(debt._id);
-          // Saved tenor → show payment-aware remaining due (sync Dashboard).
-          // Dirty preview → show what the new tenor would charge.
-          const payThisPeriod = dirty
-            ? monthly
-            : (dueItem?.remainingDue ?? monthly);
-          const pct = progressPct(debt);
-
-          return (
-            <Card key={debt._id} className="max-md:mobile-tile-rose">
-              <CardHeader>
-                <CardTitle className="flex items-center justify-between gap-2">
-                  <span>{debt.name}</span>
-                  <span className="flex flex-wrap items-center justify-end gap-1">
-                    <Badge variant="outline">
-                      {kindLabel(debt.kind, t)}
-                    </Badge>
-                    <Badge
-                      variant={
-                        debt.status === "ACTIVE" ? "secondary" : "outline"
-                      }
+      {/* Upcoming + Strategy */}
+      <div className="grid gap-4 lg:grid-cols-5">
+        <section className="finora-surface p-4 sm:p-5 lg:col-span-3">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="font-heading text-base font-semibold md:text-lg">
+              {t("debts.upcomingTitle")}
+            </h2>
+            <a
+              href="#debt-portfolio"
+              className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
+            >
+              {t("debts.seeAll")}
+              <ChevronRight className="size-3.5" />
+            </a>
+          </div>
+          {upcoming.length === 0 ? (
+            <p className="py-6 text-sm text-muted-foreground">
+              {t("debts.upcomingEmpty")}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {upcoming.slice(0, 6).map((item) => {
+                const debt = debts.find((d) => d._id === item.debtId);
+                const visual = resolveDebtVisual(item.name, debt?.kind);
+                const Icon = visual.icon;
+                const status = upcomingPayStatus({
+                  dueDate: item.dueDate,
+                  remainingDue: item.remainingDue,
+                });
+                return (
+                  <li
+                    key={item.debtId}
+                    className="flex items-center gap-3 rounded-2xl border border-border/70 bg-surface-elevated/40 px-3 py-3"
+                  >
+                    <span
+                      className={cn(
+                        "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                        visual.bg,
+                        visual.fg
+                      )}
                     >
-                      {statusLabel(debt.status, t)}
-                    </Badge>
-                  </span>
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">
-                    {t("debts.remaining")}
-                  </span>
-                  <span className="font-mono">
-                    {money(debt.remainingAmount, debt.currency)}
-                  </span>
-                </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">
-                    {t("debts.original")}
-                  </span>
-                  <span className="font-mono">
-                    {money(debt.originalAmount, debt.currency)}
-                  </span>
-                </div>
+                      <Icon className="size-4" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">
+                        {item.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDue(item.dueDate)}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <p className="text-sm font-semibold tabular-nums">
+                        {money(item.remainingDue, item.currency)}
+                      </p>
+                      <span
+                        className={cn(
+                          "mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                          status === "paid" &&
+                            "bg-primary/15 text-primary",
+                          status === "upcoming" &&
+                            "bg-primary/15 text-primary",
+                          status === "dueSoon" &&
+                            "bg-destructive/15 text-destructive",
+                          status === "overdue" &&
+                            "bg-destructive/20 text-destructive"
+                        )}
+                      >
+                        {payStatusLabel(status)}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
 
-                {debt.status === "ACTIVE" && debt.remainingAmount > 0 ? (
-                  <div className="space-y-3 rounded-xl border bg-muted/30 p-3">
-                    <div className="space-y-2">
-                      <Label className="text-xs uppercase tracking-wide text-muted-foreground">
+        <section className="space-y-3 lg:col-span-2">
+          <h2 className="font-heading text-base font-semibold md:text-lg">
+            {t("debts.strategyTitle")}
+          </h2>
+          <Link
+            href="/debts/crush"
+            className="finora-surface flex gap-3 border-primary/35 bg-primary/10 p-4 transition-colors hover:bg-primary/15"
+          >
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/20 text-primary">
+              <Zap className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold">{t("debts.crushPlan")}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {t("debts.crushCardDesc")}
+              </p>
+            </div>
+          </Link>
+          <Link
+            href="/simulator"
+            className="finora-surface flex gap-3 border-violet-500/30 bg-violet-500/10 p-4 transition-colors hover:bg-violet-500/15"
+          >
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-violet-500/20 text-violet-300">
+              <Calculator className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <p className="font-semibold">{t("debts.simulatorCard")}</p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {t("debts.simulatorCardDesc")}
+              </p>
+            </div>
+          </Link>
+        </section>
+      </div>
+
+      {/* Portfolio */}
+      <section id="debt-portfolio" className="space-y-4 scroll-mt-20">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-heading text-base font-semibold md:text-lg">
+            {t("debts.portfolioTitle")}
+          </h2>
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                {
+                  id: "all" as const,
+                  label: t("debts.filterAll", { count: String(counts.all) }),
+                },
+                {
+                  id: "active" as const,
+                  label: t("debts.filterActive", {
+                    count: String(counts.active),
+                  }),
+                },
+                {
+                  id: "completed" as const,
+                  label: t("debts.filterCompleted", {
+                    count: String(counts.completed),
+                  }),
+                },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id)}
+                className={cn(
+                  "rounded-full px-3 py-1.5 text-xs font-medium transition-colors touch-manipulation",
+                  filter === tab.id
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-card text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {portfolio.length === 0 ? (
+          <div className="finora-surface flex min-h-28 items-center justify-center px-6 py-10 text-center text-sm text-muted-foreground">
+            {debts.length === 0 ? t("debts.emptyHint") : t("debts.filterEmpty")}
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {portfolio.map((debt) => {
+              const months = tenorByDebt[debt._id] ?? defaultTenor(debt);
+              const monthly = monthlyForTenor(debt.remainingAmount, months);
+              const savedMonthly =
+                debt.plannedPayment ?? debt.minimumPayment ?? 0;
+              const dirty =
+                debt.status === "ACTIVE" &&
+                (debt.installmentMonths !== months ||
+                  (savedMonthly > 0 && savedMonthly !== monthly) ||
+                  savedMonthly === 0);
+              const dueItem = dueByDebtId.get(debt._id);
+              const payThisPeriod = dirty
+                ? monthly
+                : (dueItem?.remainingDue ?? monthly);
+              const pct = debtProgressPct(
+                debt.originalAmount,
+                debt.remainingAmount
+              );
+              const visual = resolveDebtVisual(debt.name, debt.kind);
+              const Icon = visual.icon;
+
+              return (
+                <div key={debt._id} className="finora-surface flex flex-col gap-3 p-4 sm:p-5">
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={cn(
+                        "flex size-11 shrink-0 items-center justify-center rounded-2xl",
+                        visual.bg,
+                        visual.fg
+                      )}
+                    >
+                      <Icon className="size-5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">{debt.name}</p>
+                          <span className="mt-1 inline-flex rounded-full border border-border px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {t(visual.typeLabelKey)}
+                          </span>
+                        </div>
+                        <div className="relative shrink-0">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="size-8"
+                            onClick={() =>
+                              setMenuOpen((v) =>
+                                v === debt._id ? null : debt._id
+                              )
+                            }
+                            aria-label="More"
+                          >
+                            <MoreVertical className="size-4" />
+                          </Button>
+                          {menuOpen === debt._id ? (
+                            <div className="absolute right-0 z-20 mt-1 min-w-[8rem] rounded-xl border border-border bg-card p-1 shadow-lg">
+                              <button
+                                type="button"
+                                className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-muted"
+                                onClick={() => {
+                                  setMenuOpen(null);
+                                  setEditOpen(debt._id);
+                                }}
+                              >
+                                {t("common.edit")}
+                              </button>
+                              <button
+                                type="button"
+                                className="block w-full rounded-lg px-3 py-2 text-left text-sm text-destructive hover:bg-muted"
+                                onClick={() => {
+                                  setMenuOpen(null);
+                                  setDeleteTarget(debt);
+                                }}
+                              >
+                                {t("common.delete")}
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                      <p className="mt-2 text-sm tabular-nums text-muted-foreground">
+                        {t("debts.remaining")}:{" "}
+                        <span className="font-medium text-foreground">
+                          {money(debt.remainingAmount, debt.currency)}
+                        </span>{" "}
+                        / {money(debt.originalAmount, debt.currency)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {debt.originalAmount > 0 ? (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs text-muted-foreground">
+                        <span>{t("debts.progressPaid")}</span>
+                        <span className="tabular-nums">{pct}%</span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all"
+                          style={{ width: `${Math.min(pct, 100)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                    <span>
+                      {t("debts.monthlyInstallment")}:{" "}
+                      <span className="font-medium tabular-nums text-foreground">
+                        {money(
+                          dirty ? monthly : savedMonthly || monthly,
+                          debt.currency
+                        )}
+                      </span>
+                    </span>
+                    <span>
+                      {t("debts.nextDue")}:{" "}
+                      <span className="font-medium text-foreground">
+                        {formatDue(debt.dueDate)}
+                      </span>
+                    </span>
+                    <span>{statusLabel(debt.status, t)}</span>
+                  </div>
+
+                  {debt.status === "ACTIVE" && debt.remainingAmount > 0 ? (
+                    <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3">
+                      <Label className="text-[11px] uppercase tracking-wide text-muted-foreground">
                         {t("debts.howManyMonths")}
                       </Label>
                       <div className="flex flex-wrap gap-1.5">
@@ -675,109 +974,110 @@ export default function DebtsPage() {
                           </Button>
                         ))}
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Input
-                          type="number"
-                          min={1}
-                          max={600}
-                          className="h-9 w-24"
-                          value={months}
-                          onChange={(e) =>
-                            setTenor(debt._id, Number(e.target.value))
-                          }
-                        />
-                        <span className="text-sm text-muted-foreground">
-                          {t("debts.monthsUnit")}
-                        </span>
+                      <div className="rounded-lg border border-primary/20 bg-background px-3 py-2">
+                        <p className="text-xs text-muted-foreground">
+                          {t("debts.payThisMonth")}
+                        </p>
+                        <p className="font-heading text-xl font-semibold tabular-nums">
+                          {money(payThisPeriod, debt.currency)}
+                        </p>
                       </div>
+                      {dirty ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          className="w-full rounded-full"
+                          disabled={savingTenor === debt._id}
+                          onClick={() => saveCicilan(debt)}
+                        >
+                          {savingTenor === debt._id
+                            ? t("debts.savingInstallment")
+                            : t("debts.saveInstallment")}
+                        </Button>
+                      ) : (
+                        <p className="text-center text-[11px] text-muted-foreground">
+                          {t("debts.installmentPersisted", {
+                            amount: money(savedMonthly, debt.currency),
+                          })}
+                        </p>
+                      )}
                     </div>
+                  ) : null}
 
-                    <div className="rounded-lg border border-primary/20 bg-background px-3 py-2.5">
-                      <p className="text-xs text-muted-foreground">
-                        {t("debts.payThisMonth")}
-                      </p>
-                      <p className="font-heading text-2xl font-semibold tabular-nums">
-                        {money(payThisPeriod, debt.currency)}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {dirty
-                          ? t("debts.dividedByMonths", {
-                              amount: money(debt.remainingAmount, debt.currency),
-                              months,
-                            })
-                          : dueItem && dueItem.paidAmount > 0
-                            ? t("debts.ofDuePaid", {
-                                due: money(dueItem.dueAmount, debt.currency),
-                                paid: money(dueItem.paidAmount, debt.currency),
-                              })
-                            : t("debts.dividedByMonths", {
-                                amount: money(
-                                  debt.remainingAmount,
-                                  debt.currency
-                                ),
-                                months,
-                              })}
-                        {debt.dueDate
-                          ? ` · ${t("debts.dueOn", {
-                              date: new Date(debt.dueDate).toLocaleDateString(
-                                intlLocale,
-                                {
-                                  day: "numeric",
-                                  month: "short",
-                                }
-                              ),
-                            })}`
-                          : ""}
-                      </p>
-                    </div>
-
-                    {dirty ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        className="w-full"
-                        disabled={savingTenor === debt._id}
-                        onClick={() => saveCicilan(debt)}
+                  {debt.status === "ACTIVE" ? (
+                    <Dialog
+                      open={payOpen === debt._id}
+                      onOpenChange={(v) => setPayOpen(v ? debt._id : null)}
+                    >
+                      <DialogTrigger
+                        render={
+                          <Button className="w-full rounded-full touch-manipulation" />
+                        }
                       >
-                        {savingTenor === debt._id
-                          ? t("debts.savingInstallment")
-                          : t("debts.saveInstallment")}
-                      </Button>
-                    ) : (
-                      <p className="text-center text-xs text-muted-foreground">
-                        {t("debts.installmentPersisted", {
-                          amount: money(savedMonthly, debt.currency),
-                        })}
-                      </p>
-                    )}
-                  </div>
-                ) : null}
+                        {t("debts.recordPayment")}
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>
+                            {t("debts.payDebt", { name: debt.name })}
+                          </DialogTitle>
+                        </DialogHeader>
+                        <form
+                          className="space-y-3"
+                          onSubmit={(e) => onPay(e, debt._id)}
+                        >
+                          <div className="space-y-2">
+                            <Label>{t("transactions.fromAccount")}</Label>
+                            <select
+                              name="accountId"
+                              className="flex h-9 w-full rounded-md border px-3 text-sm"
+                              required
+                            >
+                              {accounts
+                                .filter((a) => a.currency === debt.currency)
+                                .map((a) => (
+                                  <option key={a._id} value={a._id}>
+                                    {a.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                          <div className="space-y-2">
+                            <Label>{t("common.amount")}</Label>
+                            <CurrencyAmountInput
+                              name="amount"
+                              currency={debt.currency}
+                              required
+                              defaultValue={
+                                monthly > 0
+                                  ? fromMinorUnits(monthly, debt.currency)
+                                  : undefined
+                              }
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label>{t("common.date")}</Label>
+                            <Input
+                              name="date"
+                              type="date"
+                              required
+                              defaultValue={new Date()
+                                .toISOString()
+                                .slice(0, 10)}
+                            />
+                          </div>
+                          <Button type="submit" className="w-full rounded-full">
+                            {t("debts.savePayment")}
+                          </Button>
+                        </form>
+                      </DialogContent>
+                    </Dialog>
+                  ) : null}
 
-                {debt.status === "ACTIVE" && debt.originalAmount > 0 ? (
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>{t("debts.progressPaid")}</span>
-                      <span>{pct}%</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-primary transition-all"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                ) : null}
-
-                <div className="flex flex-wrap gap-2">
                   <Dialog
                     open={editOpen === debt._id}
                     onOpenChange={(v) => setEditOpen(v ? debt._id : null)}
                   >
-                    <DialogTrigger
-                      render={<Button variant="outline" className="flex-1" />}
-                    >
-                      {t("common.edit")}
-                    </DialogTrigger>
                     <DialogContent>
                       <DialogHeader>
                         <DialogTitle>
@@ -806,9 +1106,7 @@ export default function DebtsPage() {
                             <option value="MORTGAGE">
                               {t("debts.kindMortgage")}
                             </option>
-                            <option value="OTHER">
-                              {t("debts.kindOther")}
-                            </option>
+                            <option value="OTHER">{t("debts.kindOther")}</option>
                           </select>
                         </div>
                         <div className="space-y-2">
@@ -874,101 +1172,18 @@ export default function DebtsPage() {
                             </option>
                           </select>
                         </div>
-                        <Button type="submit" className="w-full">
+                        <Button type="submit" className="w-full rounded-full">
                           {t("debts.saveChanges")}
                         </Button>
                       </form>
                     </DialogContent>
                   </Dialog>
-                  {debt.status === "ACTIVE" ? (
-                    <Dialog
-                      open={payOpen === debt._id}
-                      onOpenChange={(v) => setPayOpen(v ? debt._id : null)}
-                    >
-                      <DialogTrigger
-                        render={<Button variant="outline" className="flex-1" />}
-                      >
-                        {t("debts.recordPayment")}
-                      </DialogTrigger>
-                      <DialogContent>
-                        <DialogHeader>
-                          <DialogTitle>
-                            {t("debts.payDebt", { name: debt.name })}
-                          </DialogTitle>
-                        </DialogHeader>
-                        <form
-                          className="space-y-3"
-                          onSubmit={(e) => onPay(e, debt._id)}
-                        >
-                          <div className="space-y-2">
-                            <Label>{t("transactions.fromAccount")}</Label>
-                            <select
-                              name="accountId"
-                              className="flex h-9 w-full rounded-md border px-3 text-sm"
-                              required
-                            >
-                              {accounts
-                                .filter((a) => a.currency === debt.currency)
-                                .map((a) => (
-                                  <option key={a._id} value={a._id}>
-                                    {a.name}
-                                  </option>
-                                ))}
-                            </select>
-                          </div>
-                          <div className="space-y-2">
-                            <Label>{t("common.amount")}</Label>
-                            <CurrencyAmountInput
-                              name="amount"
-                              currency={debt.currency}
-                              required
-                              defaultValue={
-                                monthly > 0
-                                  ? fromMinorUnits(monthly, debt.currency)
-                                  : undefined
-                              }
-                            />
-                          </div>
-                          <div className="space-y-2">
-                            <Label>{t("common.date")}</Label>
-                            <Input
-                              name="date"
-                              type="date"
-                              required
-                              defaultValue={new Date()
-                                .toISOString()
-                                .slice(0, 10)}
-                            />
-                          </div>
-                          <Button type="submit" className="w-full">
-                            {t("debts.savePayment")}
-                          </Button>
-                        </form>
-                      </DialogContent>
-                    </Dialog>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="flex-1 text-destructive"
-                    onClick={() => setDeleteTarget(debt)}
-                  >
-                    {t("common.delete")}
-                  </Button>
                 </div>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
-
-      {activeDebts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {debts.length === 0
-            ? t("debts.emptyHint")
-            : t("debts.emptyActive")}
-        </p>
-      ) : null}
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <Dialog
         open={deleteTarget != null}
@@ -1004,4 +1219,3 @@ export default function DebtsPage() {
     </div>
   );
 }
-

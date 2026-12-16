@@ -1,27 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
+  ArrowDownRight,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
+  CheckCircle2,
+  Info,
   MessageCircle,
-  TrendingUp,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { formatMoney } from "@/lib/money";
 import { formatChangePct } from "@/lib/financial/change-pct";
+import { COMPOSITION_COLORS } from "@/lib/cash-flow-insights";
+import { buildWeeklyInsights } from "@/lib/weekly-report-insights";
 import type { Currency } from "@/types";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import {
   GoldPanel,
@@ -29,7 +29,46 @@ import {
   isGoldUnlocked,
 } from "@/components/reports/gold-panel";
 
+const WeeklyTrendBars = dynamic(
+  () =>
+    import("@/components/charts/weekly-trend-bars").then(
+      (m) => m.WeeklyTrendBars
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-full animate-pulse rounded-xl bg-muted/60" />
+    ),
+  }
+);
+
+const AnalyticsSpendDonut = dynamic(
+  () =>
+    import("@/components/charts/analytics-bars").then(
+      (m) => m.AnalyticsSpendDonut
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-full animate-pulse rounded-xl bg-muted/60" />
+    ),
+  }
+);
+
 type OverSignal = "PACE_OVER" | "PACE_WARN" | "WOW";
+
+type CategoryRow = {
+  categoryId: string;
+  categoryName: string;
+  weekAmount: number;
+  prevWeekAmount: number;
+  wowChangePercent: number | null;
+  weeklyAllotment: number | null;
+  paceUtilization: number | null;
+  signals: OverSignal[];
+  cuttable: boolean;
+  topItems: Array<{ label: string; amount: number }>;
+};
 
 type WeeklyReview = {
   offset: number;
@@ -43,18 +82,8 @@ type WeeklyReview = {
     amount: number;
     topItems: Array<{ label: string; amount: number }>;
   }>;
-  overCategories: Array<{
-    categoryId: string;
-    categoryName: string;
-    weekAmount: number;
-    prevWeekAmount: number;
-    wowChangePercent: number | null;
-    weeklyAllotment: number | null;
-    paceUtilization: number | null;
-    signals: OverSignal[];
-    cuttable: boolean;
-    topItems: Array<{ label: string; amount: number }>;
-  }>;
+  categories: CategoryRow[];
+  overCategories: CategoryRow[];
   advice: Array<{
     categoryId: string | null;
     categoryName: string;
@@ -65,26 +94,21 @@ type WeeklyReview = {
   }>;
   currency: Currency;
   daysLeftInMonth: number;
-  budgetsApplied?: number;
+  remainingDaysRange: string | null;
+  budgetPacePercent: number | null;
+  weekTrend: Array<{
+    offset: number;
+    label: string;
+    shortLabel: string;
+    expenses: number;
+  }>;
 };
-
-function signalLabel(
-  signal: OverSignal,
-  t: (key: string) => string
-): { label: string; variant: "destructive" | "secondary" | "outline" } {
-  if (signal === "PACE_OVER") {
-    return { label: t("reports.weeklySignalPaceOver"), variant: "destructive" };
-  }
-  if (signal === "PACE_WARN") {
-    return { label: t("reports.weeklySignalPaceWarn"), variant: "secondary" };
-  }
-  return { label: t("reports.weeklySignalWow"), variant: "outline" };
-}
 
 export default function WeeklyReviewPage() {
   const { t, intlLocale } = useI18n();
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<WeeklyReview | null>(null);
+  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [applyingBudgets, setApplyingBudgets] = useState(false);
   const [goldOpen, setGoldOpen] = useState(false);
@@ -94,20 +118,74 @@ export default function WeeklyReviewPage() {
   }, []);
 
   useEffect(() => {
-    setData(null);
+    setLoading(true);
     api<WeeklyReview>(`/api/reports/weekly?offset=${offset}`)
-      .then((review) => {
-        setData(review);
-        if ((review.budgetsApplied ?? 0) > 0) {
-          toast.success(
-            t("reports.weeklyBudgetsApplied", {
-              count: String(review.budgetsApplied),
-            })
-          );
-        }
-      })
-      .catch((e) => toast.error(e.message));
+      .then(setData)
+      .catch((e) =>
+        toast.error(e instanceof Error ? e.message : t("common.failed"))
+      )
+      .finally(() => setLoading(false));
   }, [offset, t]);
+
+  const currency = data?.currency ?? "IDR";
+
+  const donutData = useMemo(() => {
+    if (!data) return [];
+    const ranked = [...(data.categories ?? [])]
+      .filter((r) => r.weekAmount > 0)
+      .sort((a, b) => b.weekAmount - a.weekAmount);
+    const top = ranked.slice(0, 3);
+    const rest = ranked.slice(3).reduce((s, r) => s + r.weekAmount, 0);
+    const rows = top.map((r, i) => ({
+      name: r.categoryName,
+      value: r.weekAmount,
+      color: COMPOSITION_COLORS[i % COMPOSITION_COLORS.length],
+    }));
+    if (rest > 0) {
+      rows.push({
+        name: t("reports.otherCategories"),
+        value: rest,
+        color: COMPOSITION_COLORS[4],
+      });
+    }
+    return rows;
+  }, [data, t]);
+
+  const categoryRows = useMemo(() => {
+    if (!data) return [];
+    return [...(data.categories ?? [])]
+      .filter((r) => r.weekAmount > 0)
+      .sort((a, b) => b.weekAmount - a.weekAmount);
+  }, [data]);
+
+  const insights = useMemo(() => {
+    if (!data) return [];
+    const top = categoryRows[0];
+    const share =
+      top && data.expenses > 0
+        ? (top.weekAmount / data.expenses) * 100
+        : null;
+    return buildWeeklyInsights({
+      expenseChangePercent: data.expenseChangePercent,
+      expenses: data.expenses,
+      overCount: data.overCategories.length,
+      topCategoryName: top?.categoryName ?? null,
+      topCategoryShare: share,
+      budgetPacePercent: data.budgetPacePercent,
+    });
+  }, [data, categoryRows]);
+
+  const trendData = useMemo(() => {
+    if (!data) return [];
+    return data.weekTrend.map((row) => ({
+      ...row,
+      selected: row.offset === data.offset,
+    }));
+  }, [data]);
+
+  function money(amount: number) {
+    return formatMoney(amount, currency, intlLocale);
+  }
 
   async function sendToWhatsApp() {
     setSending(true);
@@ -127,6 +205,26 @@ export default function WeeklyReviewPage() {
   }
 
   async function applyBudgetsFromWeekly() {
+    if (!data) return;
+    const caps = data.advice.filter(
+      (a) => a.suggestedWeeklyAmount != null && a.suggestedWeeklyAmount >= 0
+    );
+    if (caps.length === 0) {
+      toast.error(t("reports.weeklyApplyEmpty"));
+      return;
+    }
+    const preview = caps
+      .slice(0, 8)
+      .map(
+        (a) =>
+          `• ${a.categoryName}: ${formatMoney(a.suggestedWeeklyAmount!, currency, intlLocale)}`
+      )
+      .join("\n");
+    const confirmed = window.confirm(
+      `${t("reports.weeklyApplyConfirm")}\n\n${preview}`
+    );
+    if (!confirmed) return;
+
     setApplyingBudgets(true);
     try {
       const result = await api<{ applied: unknown[] }>(
@@ -150,8 +248,21 @@ export default function WeeklyReviewPage() {
     }
   }
 
+  function severityIcon(severity: string) {
+    if (severity === "critical" || severity === "high")
+      return <AlertTriangle className="size-4 text-destructive" />;
+    if (severity === "watch")
+      return <AlertTriangle className="size-4 text-warning" />;
+    if (severity === "info")
+      return <CheckCircle2 className="size-4 text-primary" />;
+    return <Info className="size-4 text-muted-foreground" />;
+  }
+
+  const wow = data?.expenseChangePercent ?? null;
+  const wowDown = wow != null && wow < 0;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5 pb-8 md:space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div className="min-w-0">
           <GoldUnlockTitle
@@ -161,45 +272,28 @@ export default function WeeklyReviewPage() {
               toast.success(t("reports.goldUnlocked"));
             }}
           >
-            <h1 className="font-heading text-3xl font-semibold tracking-tight">
+            <h1 className="font-heading text-3xl font-semibold tracking-tight md:text-4xl">
               {t("reports.weeklyTitle")}
             </h1>
           </GoldUnlockTitle>
-          <p className="mt-1 text-sm text-muted-foreground sm:text-base">
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             {t("reports.weeklySubtitle")}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-2xl bg-card/80 p-1.5 ring-1 ring-border/70">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-10"
-              disabled={offset <= -52}
-              onClick={() => setOffset((o) => o - 1)}
-              aria-label={t("reports.weeklyPrev")}
-            >
-              <ArrowLeft className="size-4" />
-            </Button>
-            <span className="min-w-[9rem] text-center font-mono text-sm">
-              {data?.label ?? "…"}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-10"
-              disabled={offset >= 0}
-              onClick={() => setOffset((o) => Math.min(0, o + 1))}
-              aria-label={t("reports.weeklyNext")}
-            >
-              <ArrowRight className="size-4" />
-            </Button>
-          </div>
           <Button
             type="button"
             variant="outline"
+            className="gap-1.5 rounded-full"
+            disabled={sending || !data}
+            onClick={() => void sendToWhatsApp()}
+          >
+            <MessageCircle className="size-4" />
+            {sending ? t("reports.weeklySending") : t("reports.weeklySendWa")}
+          </Button>
+          <Button
+            type="button"
+            className="rounded-full"
             disabled={applyingBudgets || !data}
             onClick={() => void applyBudgetsFromWeekly()}
           >
@@ -207,235 +301,353 @@ export default function WeeklyReviewPage() {
               ? t("reports.weeklyApplyingBudgets")
               : t("reports.weeklyApplyBudgets")}
           </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1 rounded-full border border-border bg-card p-1">
           <Button
             type="button"
-            variant="outline"
-            disabled={sending || !data}
-            onClick={sendToWhatsApp}
+            variant="ghost"
+            size="icon"
+            className="size-9 rounded-full"
+            disabled={offset <= -52}
+            onClick={() => setOffset((o) => o - 1)}
+            aria-label={t("reports.weeklyPrev")}
           >
-            <MessageCircle className="size-4" />
-            {sending ? t("reports.weeklySending") : t("reports.weeklySendWa")}
+            <ArrowLeft className="size-4" />
+          </Button>
+          <span className="min-w-[10rem] text-center text-sm font-medium tabular-nums">
+            {data?.label ?? "…"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-9 rounded-full"
+            disabled={offset >= 0}
+            onClick={() => setOffset((o) => Math.min(0, o + 1))}
+            aria-label={t("reports.weeklyNext")}
+          >
+            <ArrowRight className="size-4" />
           </Button>
         </div>
       </div>
 
       {goldOpen ? <GoldPanel /> : null}
 
-      {!data ? (
-        <p className="text-muted-foreground">{t("reports.weeklyLoading")}</p>
-      ) : (
+      {loading && !data ? (
+        <p className="text-sm text-muted-foreground">
+          {t("reports.weeklyLoading")}
+        </p>
+      ) : null}
+
+      {data ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Card className="ring-1 ring-rose-500/20">
-              <CardHeader className="pb-2">
-                <CardDescription>{t("reports.weeklyExpenses")}</CardDescription>
-                <CardTitle className="font-mono text-2xl text-rose-800 dark:text-rose-300">
-                  {formatMoney(data.expenses, data.currency, intlLocale)}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                {data.expenseChangePercent == null
+          {/* KPI */}
+          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+            <div className="finora-surface p-4">
+              <p className="text-xs text-muted-foreground">
+                {t("reports.weeklyKpiSpend")}
+              </p>
+              <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+                {money(data.expenses)}
+              </p>
+              <p
+                className={cn(
+                  "mt-1 inline-flex items-center gap-1 text-xs",
+                  wow == null
+                    ? "text-muted-foreground"
+                    : wowDown
+                      ? "text-primary"
+                      : "text-destructive"
+                )}
+              >
+                {wow != null ? (
+                  wowDown ? (
+                    <ArrowDownRight className="size-3.5" />
+                  ) : (
+                    <ArrowUpRight className="size-3.5" />
+                  )
+                ) : null}
+                {wow == null
                   ? t("reports.weeklyVsLastNew")
                   : t("reports.weeklyVsLast", {
-                      change: formatChangePct(data.expenseChangePercent),
+                      change: formatChangePct(wow),
                     })}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>{t("reports.weeklyOverCount")}</CardDescription>
-                <CardTitle className="font-mono text-2xl">
-                  {data.overCategories.length}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-sm text-muted-foreground">
-                {t("reports.weeklyDaysLeft", { days: data.daysLeftInMonth })}
-              </CardContent>
-            </Card>
-            <Card className="sm:col-span-2 lg:col-span-1">
-              <CardHeader className="pb-2">
-                <CardDescription>{t("reports.weeklyTop")}</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-1.5 text-sm">
-                {data.topCategories.length === 0 ? (
-                  <p className="text-muted-foreground">
-                    {t("reports.weeklyNoSpend")}
-                  </p>
-                ) : (
-                  data.topCategories.map((row) => (
-                    <div key={row.categoryId} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate font-medium">
-                          {row.categoryName}
-                        </span>
-                        <span className="shrink-0 font-mono tabular-nums">
-                          {formatMoney(row.amount, data.currency, intlLocale)}
-                        </span>
-                      </div>
-                      {row.topItems.length > 0 && (
-                        <ul className="space-y-0.5 border-l border-border/60 pl-2 text-xs text-muted-foreground">
-                          {row.topItems.map((item, i) => (
-                            <li
-                              key={`${row.categoryId}-${i}`}
-                              className="flex items-start justify-between gap-2"
-                            >
-                              <span className="min-w-0 truncate">
-                                {item.label}
-                              </span>
-                              <span className="shrink-0 font-mono tabular-nums">
-                                {formatMoney(
-                                  item.amount,
-                                  data.currency,
-                                  intlLocale
-                                )}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
+              </p>
+            </div>
+            <div className="finora-surface p-4">
+              <p className="text-xs text-muted-foreground">
+                {t("reports.weeklyKpiPace")}
+              </p>
+              <p className="mt-1 text-lg font-semibold tabular-nums tracking-tight md:text-2xl">
+                {data.budgetPacePercent == null
+                  ? "—"
+                  : `${Math.round(data.budgetPacePercent * 10) / 10}%`}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("reports.weeklyKpiPaceHint")}
+              </p>
+            </div>
+            <div className="finora-surface p-4">
+              <p className="text-xs text-muted-foreground">
+                {t("reports.weeklyKpiWatch")}
+              </p>
+              <p className="mt-1 text-lg font-semibold tabular-nums tracking-tight md:text-2xl">
+                {data.overCategories.length}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {data.overCategories.length === 0
+                  ? t("reports.weeklyOverEmpty")
+                  : t("reports.weeklyOverCount")}
+              </p>
+            </div>
+            <div className="finora-surface border-primary/30 bg-primary/10 p-4">
+              <p className="text-xs text-muted-foreground">
+                {t("reports.weeklyKpiDaysLeft")}
+              </p>
+              <p className="mt-1 text-lg font-semibold tabular-nums tracking-tight md:text-2xl">
+                {t("reports.weeklyDaysLeftShort", {
+                  days: data.daysLeftInMonth,
+                })}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {data.remainingDaysRange ?? "—"}
+              </p>
+            </div>
           </div>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <TrendingUp className="size-5" />
-                {t("reports.weeklyOverTitle")}
-              </CardTitle>
-              <CardDescription>{t("reports.weeklyOverDesc")}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {data.overCategories.length === 0 ? (
+          {/* Charts */}
+          <div className="grid gap-4 lg:grid-cols-5">
+            <section className="finora-surface p-4 sm:p-5 lg:col-span-3">
+              <h2 className="mb-3 font-heading text-base font-semibold md:text-lg">
+                {t("reports.weeklyTrendTitle")}
+              </h2>
+              <div className="h-[220px] md:h-[260px]">
+                <WeeklyTrendBars
+                  data={trendData}
+                  currency={currency}
+                  intlLocale={intlLocale}
+                  onSelectOffset={(next) => {
+                    if (next <= 0 && next >= -52) setOffset(next);
+                  }}
+                />
+              </div>
+            </section>
+            <section className="finora-surface p-4 sm:p-5 lg:col-span-2">
+              <h2 className="mb-3 font-heading text-base font-semibold md:text-lg">
+                {t("reports.weeklyCompositionTitle")}
+              </h2>
+              <div className="h-[180px]">
+                <AnalyticsSpendDonut
+                  data={donutData}
+                  currency={currency}
+                  intlLocale={intlLocale}
+                  centerLabel={t("reports.weeklyKpiSpend")}
+                  total={data.expenses}
+                />
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {donutData.map((row) => {
+                  const share =
+                    data.expenses > 0
+                      ? (row.value / data.expenses) * 100
+                      : 0;
+                  return (
+                    <li
+                      key={row.name}
+                      className="flex items-center justify-between gap-2 text-xs"
+                    >
+                      <span className="inline-flex min-w-0 items-center gap-2">
+                        <span
+                          className="size-2.5 shrink-0 rounded-full"
+                          style={{ background: row.color }}
+                        />
+                        <span className="truncate">{row.name}</span>
+                      </span>
+                      <span className="shrink-0 tabular-nums text-muted-foreground">
+                        {Math.round(share * 10) / 10}% · {money(row.value)}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+
+          {/* Category + insights */}
+          <div className="grid gap-4 lg:grid-cols-5">
+            <section className="finora-surface p-4 sm:p-5 lg:col-span-3">
+              <h2 className="mb-3 font-heading text-base font-semibold md:text-lg">
+                {t("reports.weeklyCategoryTitle")}
+              </h2>
+              {categoryRows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {t("reports.weeklyOverEmpty")}
+                  {t("reports.weeklyNoSpend")}
                 </p>
               ) : (
-                data.overCategories.map((row) => (
-                  <div
-                    key={row.categoryId}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[28rem] text-left text-sm">
+                    <thead>
+                      <tr className="border-b border-border text-xs text-muted-foreground">
+                        <th className="pb-2 font-medium">
+                          {t("common.category")}
+                        </th>
+                        <th className="pb-2 font-medium">
+                          {t("reports.weeklySpent")}
+                        </th>
+                        <th className="pb-2 font-medium">
+                          {t("reports.weeklyWowShort")}
+                        </th>
+                        <th className="pb-2 font-medium">
+                          {t("reports.share")}
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {categoryRows.slice(0, 10).map((row, idx) => {
+                        const share =
+                          data.expenses > 0
+                            ? (row.weekAmount / data.expenses) * 100
+                            : 0;
+                        const color =
+                          COMPOSITION_COLORS[idx % COMPOSITION_COLORS.length];
+                        const delta = row.wowChangePercent;
+                        return (
+                          <tr
+                            key={row.categoryId}
+                            className="border-b border-border/50 last:border-0"
+                          >
+                            <td className="py-2.5 font-medium">
+                              {row.categoryName}
+                              {row.signals.length > 0 ? (
+                                <span className="ml-2 rounded-full bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">
+                                  {t("reports.weeklyWatchBadge")}
+                                </span>
+                              ) : null}
+                            </td>
+                            <td className="py-2.5 tabular-nums">
+                              {money(row.weekAmount)}
+                            </td>
+                            <td
+                              className={cn(
+                                "py-2.5 tabular-nums",
+                                delta == null
+                                  ? "text-muted-foreground"
+                                  : delta > 0
+                                    ? "text-destructive"
+                                    : "text-primary"
+                              )}
+                            >
+                              {formatChangePct(delta)}
+                            </td>
+                            <td className="py-2.5">
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted sm:w-24">
+                                  <div
+                                    className="h-full rounded-full"
+                                    style={{
+                                      width: `${Math.min(share, 100)}%`,
+                                      background: color,
+                                    }}
+                                  />
+                                </div>
+                                <span className="text-xs tabular-nums text-muted-foreground">
+                                  {Math.round(share * 10) / 10}%
+                                </span>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            <section className="finora-surface p-4 sm:p-5 lg:col-span-2">
+              <h2 className="mb-3 font-heading text-base font-semibold md:text-lg">
+                {t("reports.weeklyInsightsTitle")}
+              </h2>
+              <ul className="space-y-3">
+                {insights.map((insight) => (
+                  <li key={insight.id} className="flex gap-2.5 text-sm">
+                    <span className="mt-0.5 shrink-0">
+                      {severityIcon(insight.severity)}
+                    </span>
+                    <span>
+                      {t(
+                        insight.titleKey,
+                        insight.params as Record<string, string | number>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          {/* Recommendations */}
+          <section className="finora-surface p-4 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <h2 className="font-heading text-base font-semibold md:text-lg">
+                  {t("reports.weeklyAdviceTitle")}
+                </h2>
+                <p className="mt-0.5 text-sm text-muted-foreground">
+                  {t("reports.weeklyAdviceDesc")}
+                </p>
+              </div>
+            </div>
+            {data.advice.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t("reports.weeklyAdviceEmpty")}
+              </p>
+            ) : (
+              <ul className="space-y-2.5">
+                {data.advice.map((a, i) => (
+                  <li
+                    key={`${a.categoryId ?? "gen"}-${i}`}
                     className={cn(
-                      "rounded-xl bg-muted/40 px-3 py-2.5",
-                      row.signals.includes("PACE_OVER") &&
-                        "ring-1 ring-rose-500/30"
+                      "rounded-xl border border-border/70 bg-[#0f1915] px-3 py-2.5 text-sm",
+                      a.priority === "HIGH" && "border-destructive/40",
+                      a.priority === "MEDIUM" && "border-warning/40"
                     )}
                   >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="font-medium">{row.categoryName}</p>
-                        <p className="mt-0.5 font-mono text-sm tabular-nums">
-                          {formatMoney(row.weekAmount, data.currency, intlLocale)}
-                          {row.weeklyAllotment != null && (
-                            <span className="text-muted-foreground">
-                              {" "}
-                              /{" "}
-                              {formatMoney(
-                                row.weeklyAllotment,
-                                data.currency,
-                                intlLocale
-                              )}{" "}
-                              {t("reports.weeklyAllotment")}
-                            </span>
-                          )}
-                        </p>
-                        {(row.paceUtilization != null ||
-                          row.wowChangePercent != null ||
-                          row.prevWeekAmount <= 0) && (
-                          <p className="text-xs text-muted-foreground">
-                            {row.paceUtilization != null &&
-                              t("reports.weeklyPace", {
-                                pct: Math.round(row.paceUtilization),
-                              })}
-                            {row.paceUtilization != null && " · "}
-                            {t("reports.weeklyWow", {
-                              pct: formatChangePct(row.wowChangePercent),
-                            })}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap gap-1">
-                        {row.signals.map((s) => {
-                          const meta = signalLabel(s, t);
-                          return (
-                            <Badge key={s} variant={meta.variant}>
-                              {meta.label}
-                            </Badge>
-                          );
-                        })}
-                      </div>
+                    <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant={
+                          a.priority === "HIGH"
+                            ? "destructive"
+                            : a.priority === "MEDIUM"
+                              ? "secondary"
+                              : "outline"
+                        }
+                      >
+                        {a.priority}
+                      </Badge>
+                      <span className="font-medium">{a.categoryName}</span>
+                      {a.suggestedWeeklyAmount != null ? (
+                        <span className="ml-auto font-mono text-xs tabular-nums text-muted-foreground">
+                          {money(a.suggestedWeeklyAmount)}
+                          {t("reports.weeklyCapSuffix")}
+                        </span>
+                      ) : null}
                     </div>
-                    {row.topItems.length > 0 && (
-                      <div className="mt-2 space-y-1 border-t border-border/50 pt-2">
-                        <p className="text-xs font-medium text-muted-foreground">
-                          {t("reports.weeklyTopItems")}
-                        </p>
-                        <ul className="space-y-1 text-sm">
-                          {row.topItems.map((item, i) => (
-                            <li
-                              key={`${row.categoryId}-item-${i}`}
-                              className="flex items-start justify-between gap-2"
-                            >
-                              <span className="min-w-0 truncate text-muted-foreground">
-                                {item.label}
-                              </span>
-                              <span className="shrink-0 font-mono text-xs tabular-nums">
-                                {formatMoney(
-                                  item.amount,
-                                  data.currency,
-                                  intlLocale
-                                )}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle>{t("reports.weeklyAdviceTitle")}</CardTitle>
-              <CardDescription>{t("reports.weeklyAdviceDesc")}</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {data.advice.map((a, i) => (
-                <div
-                  key={`${a.categoryId ?? "gen"}-${i}`}
-                  className="rounded-xl bg-muted/40 px-3 py-2.5 text-sm"
-                >
-                  <div className="mb-1 flex items-center gap-2">
-                    <Badge
-                      variant={
-                        a.priority === "HIGH"
-                          ? "destructive"
-                          : a.priority === "MEDIUM"
-                            ? "secondary"
-                            : "outline"
-                      }
-                    >
-                      {a.priority}
-                    </Badge>
-                    {a.dailyCap != null && a.dailyCap > 0 && (
-                      <span className="font-mono text-xs text-muted-foreground">
-                        {formatMoney(a.dailyCap, data.currency, intlLocale)}
-                        /hari
-                      </span>
-                    )}
-                  </div>
-                  <p>{a.message}</p>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
+                    <p className="text-muted-foreground">{a.message}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </>
-      )}
+      ) : !loading ? (
+        <div className="finora-surface flex min-h-28 items-center justify-center px-6 py-10 text-center text-sm text-muted-foreground">
+          {t("reports.loadFailed")}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildPaymentMonthlySeries,
   groupDebtHistoryByMonth,
   sortDebtHistoryNewestFirst,
   sumDebtHistoryMonthTotals,
+  sumPaymentHistoryMonthTotals,
 } from "@/lib/financial/debt-history";
 
 describe("sortDebtHistoryNewestFirst", () => {
@@ -45,5 +47,40 @@ describe("sumDebtHistoryMonthTotals", () => {
       { currency: "IDR", total: 350_000 },
       { currency: "EUR", total: 50 },
     ]);
+  });
+});
+
+describe("sumPaymentHistoryMonthTotals", () => {
+  it("sums payment amounts per currency", () => {
+    expect(
+      sumPaymentHistoryMonthTotals([
+        { amount: 100_000, currency: "IDR" },
+        { amount: 50_000, currency: "IDR" },
+      ])
+    ).toEqual([{ currency: "IDR", total: 150_000 }]);
+  });
+});
+
+describe("buildPaymentMonthlySeries", () => {
+  it("fills last N months including zeros", () => {
+    const series = buildPaymentMonthlySeries(
+      [
+        { date: "2026-11-10T00:00:00.000Z", amount: 100, currency: "IDR" },
+        { date: "2026-09-01T00:00:00.000Z", amount: 50, currency: "IDR" },
+      ],
+      "IDR",
+      3,
+      new Date(2026, 10, 15), // Nov 2026
+      "en-US"
+    );
+    expect(series).toHaveLength(3);
+    expect(series.map((s) => s.key)).toEqual([
+      "2026-09",
+      "2026-10",
+      "2026-11",
+    ]);
+    expect(series[0].amount).toBe(50);
+    expect(series[1].amount).toBe(0);
+    expect(series[2].amount).toBe(100);
   });
 });

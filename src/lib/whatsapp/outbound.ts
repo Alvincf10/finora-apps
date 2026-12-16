@@ -4,12 +4,10 @@ import {
   formatWeeklyReportWaText,
   getWeeklyReview,
 } from "@/lib/financial/weekly-review";
-import { applyWeeklyBudgetSuggestions } from "@/lib/financial/budget-from-weekly";
 import {
   formatFixedCostDueWaText,
   getUnpaidFixedCostsDueToday,
 } from "@/lib/financial/fixed-cost-reminders";
-import { formatMoney } from "@/lib/money";
 import type { WhatsAppAlertKind } from "@/lib/whatsapp/outbound-kinds";
 
 function digitsOnly(value: string | null | undefined): string {
@@ -35,29 +33,9 @@ export async function enqueueWeeklyReport(
   const toPhone = await resolveOutboundPhone(userId);
   const weekOffset = options.weekOffset ?? 0;
 
-  // Auto-set next-week caps from advice (amount as-is, 1 week only).
-  let syncNote = "";
-  try {
-    const synced = await applyWeeklyBudgetSuggestions(userId, weekOffset);
-    if (synced.applied.length > 0) {
-      const lines = synced.applied
-        .slice(0, 4)
-        .map(
-          (a) =>
-            `• ${a.categoryName}: ${formatMoney(a.weeklyAmount, a.currency)}`
-        );
-      syncNote = [
-        "",
-        `Budget minggu depan (${synced.weekLabel}):`,
-        ...lines,
-      ].join("\n");
-    }
-  } catch {
-    // Budget sync is best-effort; still send the weekly report.
-  }
-
+  // Delivery is read-only — never apply budgets from WhatsApp send.
   const review = await getWeeklyReview(userId, weekOffset);
-  let body = formatWeeklyReportWaText(review) + syncNote;
+  let body = formatWeeklyReportWaText(review);
   if (body.length > 1500) {
     body = body.slice(0, 1490) + "…";
   }

@@ -14,11 +14,12 @@ import {
   Settings,
   LogOut,
   Lightbulb,
-  CalendarDays,
   Receipt,
-  MessageCircle,
+  Sparkles,
   Ellipsis,
-  Bell,
+  HeartPulse,
+  Workflow,
+  FlaskConical,
   WalletCards,
   type LucideIcon,
 } from "lucide-react";
@@ -53,18 +54,23 @@ const navGroupDefs: ReadonlyArray<{
     labelKey: "nav.overview",
     items: [
       { href: "/dashboard", labelKey: "nav.dashboard", icon: LayoutDashboard },
-      { href: "/alerts", labelKey: "nav.alerts", icon: Bell },
+      {
+        href: "/financial-health",
+        labelKey: "nav.financialHealth",
+        icon: HeartPulse,
+      },
     ],
   },
   {
     labelKey: "nav.money",
     items: [
+      { href: "/accounts", labelKey: "nav.accounts", icon: Wallet },
       {
         href: "/transactions",
         labelKey: "nav.transactions",
         icon: ArrowLeftRight,
       },
-      { href: "/accounts", labelKey: "nav.accounts", icon: Wallet },
+      { href: "/budget", labelKey: "nav.budget", icon: PiggyBank },
     ],
   },
   {
@@ -76,7 +82,6 @@ const navGroupDefs: ReadonlyArray<{
         icon: WalletCards,
         featured: true,
       },
-      { href: "/budget", labelKey: "nav.budget", icon: PiggyBank },
       { href: "/debts", labelKey: "nav.debts", icon: Landmark },
       { href: "/fixed-costs", labelKey: "nav.fixedCosts", icon: Receipt },
       { href: "/goals", labelKey: "nav.goals", icon: Target },
@@ -85,26 +90,25 @@ const navGroupDefs: ReadonlyArray<{
   {
     labelKey: "nav.insights",
     items: [
+      { href: "/reports", labelKey: "nav.cashFlow", icon: Workflow },
+      { href: "/reports/weekly", labelKey: "nav.analytics", icon: BarChart3 },
+      {
+        href: "/simulator",
+        labelKey: "nav.simulator",
+        icon: FlaskConical,
+      },
       {
         href: "/insights",
         labelKey: "nav.financialInsights",
         icon: Lightbulb,
       },
-      {
-        href: "/reports/weekly",
-        labelKey: "nav.weeklyReview",
-        icon: CalendarDays,
-      },
-      { href: "/reports", labelKey: "nav.analytics", icon: BarChart3 },
     ],
   },
-  {
-    labelKey: "nav.system",
-    items: [
-      { href: "/whatsapp", labelKey: "nav.whatsapp", icon: MessageCircle },
-      { href: "/settings", labelKey: "nav.settings", icon: Settings },
-    ],
-  },
+];
+
+const systemNav: ReadonlyArray<NavItem> = [
+  { href: "/whatsapp", labelKey: "nav.whatsapp", icon: Sparkles },
+  { href: "/settings", labelKey: "nav.settings", icon: Settings },
 ];
 
 const mobileTabDefs = [
@@ -120,18 +124,17 @@ const mobileTabDefs = [
     icon: WalletCards,
     center: true,
   },
-  { href: "/budget", labelKey: "nav.budget", icon: PiggyBank },
+  { href: "/insights", labelKey: "nav.insights", icon: Lightbulb },
 ] as const;
 
 function isActivePath(pathname: string, href: string) {
-  return (
-    pathname === href ||
-    (href !== "/budget" &&
-      href !== "/reports" &&
-      pathname.startsWith(href)) ||
-    (href === "/budget" && pathname === "/budget") ||
-    (href === "/reports" && pathname === "/reports")
-  );
+  if (href === "/reports") {
+    return pathname === "/reports";
+  }
+  if (href === "/budget") {
+    return pathname === "/budget" || pathname.startsWith("/budget/");
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 function pageTitle(pathname: string, t: (key: string) => string) {
@@ -142,23 +145,35 @@ function pageTitle(pathname: string, t: (key: string) => string) {
       if (isActivePath(pathname, item.href)) return t(item.labelKey);
     }
   }
+  for (const item of systemNav) {
+    if (isActivePath(pathname, item.href)) return t(item.labelKey);
+  }
+  if (pathname.startsWith("/alerts")) return t("nav.alerts");
   return "Finora";
 }
 
 function NavLinks({
   onNavigate,
   variant = "list",
+  includeSystem = false,
 }: {
   onNavigate?: () => void;
   variant?: "list" | "grid";
+  includeSystem?: boolean;
 }) {
   const pathname = usePathname();
   const t = useT();
+  const groups = includeSystem
+    ? [
+        ...navGroupDefs,
+        { labelKey: "nav.system", items: systemNav },
+      ]
+    : navGroupDefs;
 
   if (variant === "grid") {
     return (
       <nav className="flex flex-col gap-6">
-        {navGroupDefs.map((group) => (
+        {groups.map((group) => (
           <div key={group.labelKey} className="space-y-2.5">
             <p className="mobile-section-label px-1">{t(group.labelKey)}</p>
             <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
@@ -175,8 +190,8 @@ function NavLinks({
                       active
                         ? "bg-primary-container text-on-primary-container"
                         : item.featured
-                          ? "bg-[color-mix(in_oklch,var(--primary-container)_45%,white)] text-on-primary-container dark:bg-primary-container/50"
-                          : "bg-surface-container-lowest text-on-surface-variant dark:bg-surface-container-high"
+                          ? "bg-primary-container/50 text-on-primary-container"
+                          : "bg-surface-container-high text-on-surface-variant"
                     )}
                   >
                     <span
@@ -186,7 +201,7 @@ function NavLinks({
                           ? "bg-primary text-primary-foreground"
                           : item.featured
                             ? "bg-primary/15 text-primary"
-                            : "bg-surface-container-high text-foreground dark:bg-surface-container-highest"
+                            : "bg-surface-container-highest text-foreground"
                       )}
                     >
                       <Icon className="size-5" strokeWidth={active ? 2.25 : 2} />
@@ -204,7 +219,7 @@ function NavLinks({
 
   return (
     <nav className="flex flex-col gap-5">
-      {navGroupDefs.map((group) => (
+      {groups.map((group) => (
         <div key={group.labelKey} className="space-y-1">
           <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
             {t(group.labelKey)}
@@ -220,25 +235,25 @@ function NavLinks({
                 className={cn(
                   "group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-all touch-manipulation",
                   active
-                    ? "border-l-[3px] border-l-emerald-600 bg-emerald-500/15 font-medium text-emerald-800 dark:border-l-emerald-400 dark:text-emerald-200"
-                    : "border-l-[3px] border-l-transparent text-sidebar-foreground/75 hover:bg-sidebar-accent/80 hover:text-sidebar-foreground"
+                    ? "bg-primary/15 font-medium text-primary"
+                    : "text-sidebar-foreground/70 hover:bg-sidebar-accent/80 hover:text-sidebar-foreground"
                 )}
               >
                 <span
                   className={cn(
                     "flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors",
                     active
-                      ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                      ? "bg-primary/20 text-primary"
                       : item.featured
-                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                        ? "bg-primary/10 text-primary"
                         : "bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground"
                   )}
                 >
-                  <Icon className="size-4" />
+                  <Icon className="size-4" strokeWidth={1.75} />
                 </span>
                 <span className="truncate">{t(item.labelKey)}</span>
                 {item.featured && !active ? (
-                  <span className="ml-auto size-1.5 shrink-0 rounded-full bg-emerald-500/70" />
+                  <span className="ml-auto size-1.5 shrink-0 rounded-full bg-primary/70" />
                 ) : null}
               </Link>
             );
@@ -265,25 +280,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-dvh bg-surface md:bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] md:from-emerald-50 md:via-background md:to-slate-100 dark:md:from-emerald-950/40 dark:md:via-background dark:md:to-background">
-      <div className="mx-auto flex min-h-dvh max-w-[1400px]">
-        <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-sidebar-border bg-sidebar/95 p-4 md:flex md:bg-sidebar/90 md:backdrop-blur-xl">
-          <div className="mb-6 flex items-start justify-between gap-2 px-2">
-            <div>
-              <p className="font-heading text-xl font-semibold tracking-tight text-emerald-800 dark:text-emerald-300">
-                Finora
-              </p>
-              <p className="text-xs text-muted-foreground">{t("nav.tagline")}</p>
-            </div>
-            <AlertsBell />
+    <div className="min-h-dvh bg-background">
+      <div className="mx-auto flex min-h-dvh max-w-[1440px]">
+        <aside className="sticky top-0 hidden h-dvh w-[15.5rem] shrink-0 flex-col border-r border-sidebar-border bg-sidebar p-4 md:flex">
+          <div className="mb-6 px-2">
+            <p className="font-heading text-xl font-semibold tracking-tight text-primary">
+              FINORA
+            </p>
+            <p className="text-xs text-muted-foreground">{t("nav.tagline")}</p>
           </div>
           <div className="flex-1 overflow-y-auto overscroll-contain pr-1">
             <NavLinks />
           </div>
-          <div className="mt-auto space-y-3 pt-6">
-            <Separator />
+          <div className="mt-auto space-y-3 pt-4">
+            <Separator className="bg-border" />
+            <div className="space-y-1">
+              {systemNav.map((item) => {
+                const Icon = item.icon;
+                const active = isActivePath(pathname, item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={cn(
+                      "flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
+                      active
+                        ? "bg-primary/15 font-medium text-primary"
+                        : "text-sidebar-foreground/70 hover:bg-sidebar-accent/80 hover:text-sidebar-foreground"
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-8 items-center justify-center rounded-lg",
+                        active
+                          ? "bg-primary/20 text-primary"
+                          : item.href === "/whatsapp"
+                            ? "bg-secondary/15 text-secondary"
+                            : "bg-muted/70 text-muted-foreground"
+                      )}
+                    >
+                      <Icon className="size-4" strokeWidth={1.75} />
+                    </span>
+                    {t(item.labelKey)}
+                  </Link>
+                );
+              })}
+            </div>
             <LanguageSwitcher compact className="px-1" />
-            <div className="rounded-xl bg-muted/50 px-3 py-2.5 text-sm ring-1 ring-border/50">
+            <div className="rounded-xl border border-border bg-surface-elevated px-3 py-2.5 text-sm">
               <p className="font-medium">{data?.user?.name}</p>
               <p className="truncate text-xs text-muted-foreground">
                 {data?.user?.email}
@@ -291,7 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <Button
               variant="ghost"
-              className="w-full justify-start"
+              className="w-full justify-start text-muted-foreground"
               onClick={() => signOut({ callbackUrl: "/login" })}
             >
               <LogOut className="mr-2 size-4" />
@@ -301,35 +345,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Quiet Worthful-style top bar — mobile only */}
-          <header className="sticky top-0 z-20 bg-surface/90 backdrop-blur-md md:hidden pt-[env(safe-area-inset-top)]">
-            <div className="flex h-14 items-center gap-1 px-4">
+          <header className="sticky top-0 z-20 border-b border-border/60 bg-background/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
+            <div className="flex h-14 items-center gap-2 px-4 md:h-16 md:px-8">
               <div className="min-w-0 flex-1">
                 {isHome ? (
-                  <p className="truncate font-heading text-[1.35rem] font-semibold tracking-tight text-foreground">
-                    Finora
-                  </p>
-                ) : (
-                  <>
-                    <p className="truncate text-[11px] font-medium text-on-surface-variant">
+                  <div className="md:hidden">
+                    <p className="truncate font-heading text-[1.35rem] font-semibold tracking-tight text-foreground">
                       Finora
                     </p>
-                    <p className="truncate font-heading text-base font-semibold tracking-tight text-foreground">
+                  </div>
+                ) : (
+                  <div className="md:hidden">
+                    <p className="truncate text-[11px] font-medium text-muted-foreground">
+                      Finora
+                    </p>
+                    <p className="truncate font-heading text-base font-semibold tracking-tight">
                       {title}
                     </p>
-                  </>
+                  </div>
                 )}
+                <div className="hidden md:block">
+                  <p className="truncate text-sm text-muted-foreground">
+                    {title}
+                  </p>
+                </div>
               </div>
-              <AlertsBell className="size-10 rounded-full border-0 bg-transparent text-on-surface-variant shadow-none hover:bg-surface-container-high" />
+              <AlertsBell className="size-10 rounded-full border border-border bg-card text-muted-foreground hover:bg-surface-elevated hover:text-foreground" />
               <Button
                 variant="ghost"
                 size="icon"
-                className="size-10 shrink-0 touch-manipulation rounded-full text-on-surface-variant hover:bg-surface-container-high"
+                className="size-10 shrink-0 touch-manipulation rounded-full text-muted-foreground hover:bg-surface-elevated md:hidden"
                 onClick={() => setMoreOpen(true)}
                 aria-label={t("nav.moreMenu")}
               >
                 <Ellipsis className="size-5" />
               </Button>
+              <div className="hidden size-9 shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-semibold text-primary md:flex">
+                {(data?.user?.name ?? "U").slice(0, 1).toUpperCase()}
+              </div>
             </div>
           </header>
 
@@ -337,12 +390,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {children}
           </main>
 
-          {/* Soft floating tab bar — mobile only */}
           <nav
             className="fixed inset-x-0 bottom-0 z-30 md:hidden pb-[env(safe-area-inset-bottom)]"
             aria-label={t("nav.mainNav")}
           >
-            <div className="mx-3 mb-3 rounded-[1.75rem] bg-surface-container-lowest/95 px-1 shadow-[0_8px_28px_color-mix(in_oklch,var(--foreground)_8%,transparent)] ring-1 ring-black/[0.04] backdrop-blur-xl dark:bg-surface-container/95 dark:ring-white/10">
+            <div className="mx-3 mb-3 rounded-[1.75rem] border border-border bg-card/95 px-1 backdrop-blur-xl">
               <div className="mx-auto grid h-[4.25rem] max-w-lg grid-cols-5">
                 {mobileTabDefs.map((tab) => {
                   const Icon = tab.icon;
@@ -360,7 +412,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           className={cn(
                             "-mt-5 flex size-12 items-center justify-center rounded-2xl transition-transform active:scale-95",
                             active
-                              ? "bg-primary text-primary-foreground shadow-[0_6px_16px_color-mix(in_oklch,var(--primary)_28%,transparent)]"
+                              ? "bg-primary text-primary-foreground shadow-[0_6px_16px_color-mix(in_srgb,var(--primary)_35%,transparent)]"
                               : "bg-primary-container text-on-primary-container"
                           )}
                         >
@@ -369,9 +421,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         <span
                           className={cn(
                             "mt-1 text-[10px] font-semibold tracking-wide",
-                            active
-                              ? "text-primary"
-                              : "text-on-surface-variant"
+                            active ? "text-primary" : "text-muted-foreground"
                           )}
                         >
                           {t(tab.labelKey)}
@@ -386,9 +436,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       href={tab.href}
                       className={cn(
                         "flex flex-col items-center justify-center gap-1 touch-manipulation transition-colors",
-                        active
-                          ? "text-primary"
-                          : "text-on-surface-variant"
+                        active ? "text-primary" : "text-muted-foreground"
                       )}
                     >
                       <span
@@ -418,9 +466,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   onClick={() => setMoreOpen(true)}
                   className={cn(
                     "flex flex-col items-center justify-center gap-1 touch-manipulation transition-colors",
-                    !tabActive
-                      ? "text-primary"
-                      : "text-on-surface-variant"
+                    !tabActive ? "text-primary" : "text-muted-foreground"
                   )}
                 >
                   <span
@@ -451,7 +497,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <SheetContent
               side="bottom"
               showCloseButton={false}
-              className="max-h-[88dvh] gap-0 rounded-t-[1.85rem] border-0 bg-surface pb-[env(safe-area-inset-bottom)] shadow-[0_-12px_40px_color-mix(in_oklch,var(--foreground)_10%,transparent)] md:hidden"
+              className="max-h-[88dvh] gap-0 rounded-t-[1.85rem] border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
             >
               <div
                 className="mx-auto mt-2 mb-1 h-1 w-10 shrink-0 rounded-full bg-outline-variant/70"
@@ -461,7 +507,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <SheetTitle className="font-heading text-foreground">
                   Finora
                 </SheetTitle>
-                <SheetDescription className="text-on-surface-variant">
+                <SheetDescription className="text-muted-foreground">
                   {data?.user?.name ?? t("common.menu")} · {t("nav.allPages")}
                 </SheetDescription>
               </SheetHeader>
@@ -469,12 +515,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <LanguageSwitcher compact className="mb-4" />
                 <NavLinks
                   variant="grid"
+                  includeSystem
                   onNavigate={() => setMoreOpen(false)}
                 />
-                <Separator className="my-4 bg-outline-variant/40" />
+                <Separator className="my-4 bg-border" />
                 <Button
                   variant="ghost"
-                  className="w-full min-h-12 justify-start rounded-2xl bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-high hover:text-foreground dark:bg-surface-container"
+                  className="w-full min-h-12 justify-start rounded-2xl bg-card text-muted-foreground hover:bg-surface-elevated hover:text-foreground"
                   onClick={() => {
                     setMoreOpen(false);
                     signOut({ callbackUrl: "/login" });

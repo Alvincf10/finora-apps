@@ -5,7 +5,10 @@ import {
   getSpendingAnalytics,
   parsePeriod,
 } from "@/lib/financial/phase2-service";
-import { getCashFlowSeries } from "@/lib/financial/summary";
+import {
+  getCashFlowSeries,
+  resolvePeriodBounds,
+} from "@/lib/financial/summary";
 
 export async function GET(request: Request) {
   try {
@@ -17,10 +20,11 @@ export async function GET(request: Request) {
       ? (monthsRaw as 3 | 6 | 12)
       : 6;
 
-    const [profile, spending, cashFlow] = await Promise.all([
+    const [profile, spending, cashFlow, bounds] = await Promise.all([
       getFinancialProfile(userId, period),
       getSpendingAnalytics(userId, period, months),
-      getCashFlowSeries(userId, months),
+      getCashFlowSeries(userId, months, period),
+      resolvePeriodBounds(userId, period),
     ]);
 
     return ok({
@@ -29,6 +33,7 @@ export async function GET(request: Request) {
       cashFlow,
       period,
       months,
+      cycleLabel: bounds.label,
     });
   } catch (error) {
     return handleError(error);

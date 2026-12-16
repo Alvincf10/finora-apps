@@ -280,7 +280,7 @@ function InsightCard({
   function actionHref(actionType?: string) {
     if (actionType === "VIEW_BUDGET") return "/budget";
     if (actionType === "VIEW_BUDGET_REC") return "/budget";
-    if (actionType === "SIMULATE") return "/debts";
+    if (actionType === "SIMULATE") return "/simulator";
     if (actionType === "VIEW_SPENDING") return "/transactions";
     if (actionType === "VIEW_DEBT") return "/debts";
     if (actionType === "VIEW_GOALS") return "/goals";
@@ -322,14 +322,27 @@ function InsightCard({
         <div className="flex flex-wrap gap-2">
           <Link
             href={actionHref(item.actionType)}
-            className={cn(buttonVariants({ size: "sm", variant: "outline" }))}
+            className={cn(
+              buttonVariants({ size: "sm", variant: "outline" }),
+              "rounded-full"
+            )}
           >
             {actionLabel(item.actionType)}
           </Link>
-          <Button size="sm" variant="secondary" onClick={onAccept}>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="rounded-full"
+            onClick={onAccept}
+          >
             {t("insights.accept")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={onDismiss}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="rounded-full"
+            onClick={onDismiss}
+          >
             {t("insights.dismiss")}
           </Button>
         </div>
@@ -407,30 +420,26 @@ function LadderPanel({
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-emerald-800/15 bg-[radial-gradient(ellipse_at_top_left,_var(--tw-gradient-stops))] from-emerald-100 via-card to-amber-50/40 shadow-[0_20px_50px_-28px_rgba(6,78,59,0.45)] dark:border-emerald-400/20 dark:from-emerald-950/80 dark:via-card dark:to-slate-950">
-      <div className="relative border-b border-emerald-900/10 px-5 py-5 sm:px-7 sm:py-6 dark:border-emerald-400/10">
+    <section className="overflow-hidden rounded-2xl border border-border bg-card">
+      <div className="relative border-b border-border px-5 py-5 sm:px-7 sm:py-6">
         <div
           aria-hidden
-          className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-emerald-400/20 blur-3xl dark:bg-emerald-500/15"
-        />
-        <div
-          aria-hidden
-          className="pointer-events-none absolute bottom-0 left-1/3 h-24 w-48 rounded-full bg-amber-300/20 blur-3xl dark:bg-amber-500/10"
+          className="pointer-events-none absolute -right-8 -top-10 h-40 w-40 rounded-full bg-primary/15 blur-3xl"
         />
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-xl space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-800/15 bg-emerald-900/5 px-3 py-1 text-xs font-medium text-emerald-900 dark:border-emerald-400/20 dark:bg-emerald-400/10 dark:text-emerald-200">
+            <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-medium text-primary">
               <TrendingUp className="size-3.5" />
               {t("insights.ladderTitle")}
             </div>
-            <h2 className="font-heading text-2xl font-semibold tracking-tight text-emerald-950 sm:text-3xl dark:text-emerald-50">
+            <h2 className="font-heading text-2xl font-semibold tracking-tight sm:text-3xl">
               {t("insights.ladderProgress", {
                 current: ladder.currentStep ?? "—",
                 total: ladder.applicableSteps ?? ladder.totalSteps,
                 done: ladder.completedCount,
               })}
             </h2>
-            <p className="text-sm leading-relaxed text-emerald-900/70 dark:text-emerald-100/65">
+            <p className="text-sm leading-relaxed text-muted-foreground">
               {t("insights.ladderSubtitle")}
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -464,15 +473,13 @@ function LadderPanel({
               </Button>
             </div>
           </div>
-          <div className="rounded-2xl border border-emerald-900/10 bg-white/70 px-4 py-3 text-center backdrop-blur-sm dark:border-emerald-400/15 dark:bg-emerald-950/50">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-emerald-800/60 dark:text-emerald-200/55">
+          <div className="rounded-2xl border border-border bg-surface-elevated px-4 py-3 text-center">
+            <p className="text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
               {t("insights.ladderOverallLabel")}
             </p>
-            <p className="font-heading text-3xl font-semibold tabular-nums text-emerald-900 dark:text-emerald-100">
+            <p className="font-heading text-3xl font-semibold tabular-nums text-primary">
               {progressPct}
-              <span className="text-lg text-emerald-700/70 dark:text-emerald-300/70">
-                %
-              </span>
+              <span className="text-lg text-primary/70">%</span>
             </p>
           </div>
         </div>
@@ -492,14 +499,14 @@ function LadderPanel({
                   className={cn(
                     "relative w-full origin-bottom rounded-t-md transition-all duration-500",
                     isLadderDone(step.status) &&
-                      "bg-gradient-to-t from-emerald-800 to-emerald-500 shadow-[0_0_24px_-8px_rgba(16,185,129,0.7)]",
+                      "bg-gradient-to-t from-primary to-primary/70 shadow-[0_0_24px_-8px_color-mix(in_srgb,var(--primary)_50%,transparent)]",
                     isLadderFocus(step.status) &&
-                      "bg-gradient-to-t from-emerald-950 to-emerald-600 ring-2 ring-emerald-300/80 ring-offset-2 ring-offset-emerald-50 dark:ring-emerald-400/60 dark:ring-offset-emerald-950",
+                      "bg-gradient-to-t from-primary/90 to-primary ring-2 ring-primary/50 ring-offset-2 ring-offset-background",
                     step.status === "NOT_APPLICABLE" &&
-                      "bg-emerald-900/5 opacity-50 dark:bg-emerald-100/5",
+                      "bg-muted opacity-50",
                     isLadderLocked(step.status) &&
                       step.status !== "NOT_APPLICABLE" &&
-                      "bg-emerald-900/10 dark:bg-emerald-100/10"
+                      "bg-muted"
                   )}
                   style={{
                     height: `${height}%`,
@@ -507,16 +514,16 @@ function LadderPanel({
                   }}
                 >
                   {isLadderFocus(step.status) ? (
-                    <span className="absolute inset-x-0 -top-1 mx-auto h-1 w-2/3 animate-pulse rounded-full bg-amber-300/90" />
+                    <span className="absolute inset-x-0 -top-1 mx-auto h-1 w-2/3 animate-pulse rounded-full bg-warning" />
                   ) : null}
                 </div>
                 <span
                   className={cn(
                     "mt-1.5 text-[10px] font-semibold tabular-nums sm:text-xs",
                     isLadderFocus(step.status) &&
-                      "text-emerald-900 dark:text-emerald-100",
+                      "text-primary",
                     isLadderDone(step.status) &&
-                      "text-emerald-700 dark:text-emerald-300",
+                      "text-primary/80",
                     isLadderLocked(step.status) && "text-muted-foreground"
                   )}
                 >
@@ -530,14 +537,14 @@ function LadderPanel({
 
       <div className="grid gap-0 lg:grid-cols-[1.15fr_0.85fr]">
         {/* Current focus hero */}
-        <div className="border-b border-emerald-900/10 p-5 sm:p-7 lg:border-b-0 lg:border-r dark:border-emerald-400/10">
+        <div className="border-b border-border p-5 sm:p-7 lg:border-b-0 lg:border-r">
           {current ? (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center rounded-full bg-emerald-900 px-3 py-1 text-xs font-semibold tracking-wide text-emerald-50 dark:bg-emerald-400 dark:text-emerald-950">
+                <span className="inline-flex items-center rounded-full bg-primary px-3 py-1 text-xs font-semibold tracking-wide text-primary-foreground">
                   {t("insights.ladderCurrent")}
                 </span>
-                <span className="text-xs font-medium text-emerald-800/60 dark:text-emerald-200/55">
+                <span className="text-xs font-medium text-muted-foreground">
                   {t("insights.ladderStepOf", {
                     current: current.id,
                     total: ladder.totalSteps,
@@ -545,36 +552,36 @@ function LadderPanel({
                 </span>
               </div>
               <div>
-                <p className="font-heading text-3xl font-semibold tracking-tight text-emerald-950 sm:text-4xl dark:text-emerald-50">
+                <p className="font-heading text-3xl font-semibold tracking-tight sm:text-4xl">
                   {current.title}
                 </p>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-emerald-900/70 dark:text-emerald-100/65">
+                <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
                   {current.description}
                 </p>
               </div>
               {current.reason ? (
-                <p className="max-w-md text-sm text-emerald-900/80 dark:text-emerald-100/75">
+                <p className="max-w-md text-sm text-muted-foreground">
                   {current.reason}
                 </p>
               ) : null}
               {current.detail ? (
-                <p className="inline-flex rounded-xl border border-emerald-900/10 bg-white/60 px-3 py-2 font-mono text-sm tabular-nums text-emerald-950 backdrop-blur-sm dark:border-emerald-400/15 dark:bg-emerald-950/40 dark:text-emerald-100">
+                <p className="inline-flex rounded-xl border border-border bg-surface-elevated px-3 py-2 font-mono text-sm tabular-nums">
                   {current.detail}
                 </p>
               ) : null}
               {typeof current.progress === "number" ? (
                 <div className="space-y-2">
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="text-xs font-medium uppercase tracking-[0.14em] text-emerald-800/55 dark:text-emerald-200/50">
+                    <span className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground">
                       {t("insights.ladderProgressLabel")}
                     </span>
-                    <span className="font-heading text-2xl font-semibold tabular-nums text-emerald-900 dark:text-emerald-100">
+                    <span className="font-heading text-2xl font-semibold tabular-nums text-primary">
                       {current.progress}%
                     </span>
                   </div>
-                  <div className="h-3 overflow-hidden rounded-full bg-emerald-900/10 dark:bg-emerald-100/10">
+                  <div className="h-3 overflow-hidden rounded-full bg-muted">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-800 via-emerald-600 to-lime-500 transition-all duration-700"
+                      className="h-full rounded-full bg-primary transition-all duration-700"
                       style={{ width: `${Math.max(current.progress, 2)}%` }}
                     />
                   </div>
@@ -585,7 +592,7 @@ function LadderPanel({
                   href={ladderHref(current.actionType)}
                   className={cn(
                     buttonVariants({ size: "lg" }),
-                    "gap-2 bg-emerald-900 text-emerald-50 hover:bg-emerald-800 dark:bg-emerald-400 dark:text-emerald-950 dark:hover:bg-emerald-300"
+                    "gap-2 rounded-full"
                   )}
                 >
                   {actionLabel(current.actionType)}
@@ -604,7 +611,7 @@ function LadderPanel({
         <ol className="relative space-y-0 p-4 sm:p-5">
           <div
             aria-hidden
-            className="absolute bottom-6 left-[1.85rem] top-6 w-px bg-gradient-to-b from-emerald-600 via-emerald-400/40 to-transparent sm:left-[2.1rem]"
+            className="absolute bottom-6 left-[1.85rem] top-6 w-px bg-gradient-to-b from-primary via-primary/40 to-transparent sm:left-[2.1rem]"
           />
           {ladder.steps.map((step) => (
             <li
@@ -612,18 +619,18 @@ function LadderPanel({
               className={cn(
                 "relative flex gap-3 rounded-xl px-2 py-2.5 transition-colors sm:gap-3.5",
                 isLadderFocus(step.status) &&
-                  "bg-emerald-900/[0.06] dark:bg-emerald-400/10"
+                  "bg-primary/10"
               )}
             >
               <span
                 className={cn(
                   "relative z-10 mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-bold sm:size-9",
                   isLadderDone(step.status) &&
-                    "bg-emerald-700 text-white shadow-md shadow-emerald-700/30",
+                    "bg-primary text-primary-foreground shadow-md shadow-primary/30",
                   isLadderFocus(step.status) &&
-                    "bg-emerald-950 text-emerald-50 ring-4 ring-emerald-400/35 dark:bg-emerald-300 dark:text-emerald-950",
+                    "bg-primary text-primary-foreground ring-4 ring-primary/35",
                   isLadderLocked(step.status) &&
-                    "border border-emerald-900/15 bg-card text-muted-foreground dark:border-emerald-400/20"
+                    "border border-border bg-card text-muted-foreground"
                 )}
               >
                 {isLadderDone(step.status) ? (
@@ -637,10 +644,8 @@ function LadderPanel({
                   <span
                     className={cn(
                       "text-sm font-semibold leading-snug",
-                      isLadderFocus(step.status) &&
-                        "text-emerald-950 dark:text-emerald-50",
-                      isLadderDone(step.status) &&
-                        "text-emerald-800 dark:text-emerald-200",
+                      isLadderFocus(step.status) && "text-foreground",
+                      isLadderDone(step.status) && "text-primary",
                       isLadderLocked(step.status) && "text-foreground/80"
                     )}
                   >
@@ -651,7 +656,7 @@ function LadderPanel({
                       {statusLabel(step.status)}
                     </span>
                   ) : isLadderDone(step.status) ? (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-primary">
                       {statusLabel(step.status)}
                     </span>
                   ) : (
@@ -666,14 +671,7 @@ function LadderPanel({
                   </p>
                 ) : null}
                 {step.detail ? (
-                  <p
-                    className={cn(
-                      "mt-0.5 truncate text-xs",
-                      isLadderFocus(step.status)
-                        ? "text-emerald-900/65 dark:text-emerald-100/60"
-                        : "text-muted-foreground"
-                    )}
-                  >
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
                     {step.detail}
                   </p>
                 ) : null}
@@ -809,17 +807,19 @@ export default function InsightsPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-3xl font-semibold">
+        <div className="hidden min-w-0 md:block">
+          <h1 className="font-heading text-3xl font-semibold tracking-tight">
             {t("insights.title")}
           </h1>
-          <p className="text-muted-foreground">{t("insights.subtitle")}</p>
-          <p className="mt-1 text-sm font-medium">{periodLabel}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t("insights.subtitle")}
+          </p>
+          <p className="mt-2 text-sm font-medium text-primary">{periodLabel}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
           <Input
             type="number"
-            className="w-20"
+            className="w-20 rounded-full"
             value={month ?? ""}
             min={1}
             max={12}
@@ -828,12 +828,17 @@ export default function InsightsPage() {
           />
           <Input
             type="number"
-            className="w-28"
+            className="w-28 rounded-full"
             value={year ?? ""}
             aria-label={t("common.year")}
             onChange={(e) => setYear(Number(e.target.value))}
           />
-          <Button variant="outline" onClick={() => load(true)} disabled={loading}>
+          <Button
+            variant="outline"
+            className="rounded-full"
+            onClick={() => load(true)}
+            disabled={loading}
+          >
             {loading ? t("insights.refreshing") : t("insights.refresh")}
           </Button>
         </div>

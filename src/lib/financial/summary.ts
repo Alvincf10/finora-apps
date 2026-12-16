@@ -227,14 +227,25 @@ async function getBudgetOverviewUncached(userId: string, period: Period) {
   });
 }
 
-/** Last N pay cycles (not calendar months). Currency-scoped to user base. */
-export async function getCashFlowSeries(userId: string, cycles = 6) {
-  return requestCached(`cashflow-series:${userId}:${cycles}`, () =>
-    getCashFlowSeriesUncached(userId, cycles)
+/** Last N pay cycles ending at `endPeriod` (default: current). Currency-scoped. */
+export async function getCashFlowSeries(
+  userId: string,
+  cycles = 6,
+  endPeriod?: Period
+) {
+  const endKey = endPeriod
+    ? `${endPeriod.year}-${endPeriod.month}`
+    : "current";
+  return requestCached(`cashflow-series:${userId}:${cycles}:${endKey}`, () =>
+    getCashFlowSeriesUncached(userId, cycles, endPeriod)
   );
 }
 
-async function getCashFlowSeriesUncached(userId: string, cycles = 6) {
+async function getCashFlowSeriesUncached(
+  userId: string,
+  cycles = 6,
+  endPeriod?: Period
+) {
   const [paydayDay, user, accounts] = await Promise.all([
     getUserPaydayDay(userId),
     User.findById(userId).select("baseCurrency").lean(),
@@ -245,7 +256,8 @@ async function getCashFlowSeriesUncached(userId: string, cycles = 6) {
     accounts,
   });
 
-  const current = periodFromDate(paydayDay, new Date());
+  const current =
+    endPeriod ?? (periodFromDate(paydayDay, new Date()) as Period);
   const series = [];
 
   for (let i = cycles - 1; i >= 0; i--) {

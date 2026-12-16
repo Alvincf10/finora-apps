@@ -39,7 +39,8 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  /* Material You tonal roles */
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-primary-container: var(--primary-container);
   --color-on-primary-container: var(--on-primary-container);
   --color-secondary-container: var(--secondary-container);
@@ -50,6 +51,7 @@
   --color-surface: var(--surface);
   --color-surface-dim: var(--surface-dim);
   --color-surface-bright: var(--surface-bright);
+  --color-surface-elevated: var(--surface-elevated);
   --color-surface-container-lowest: var(--surface-container-lowest);
   --color-surface-container-low: var(--surface-container-low);
   --color-surface-container: var(--surface-container);
@@ -67,110 +69,116 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Finora 2.0 — Worthful-inspired tokens (PRD §3.2). Dark-first. */
 :root {
-  /* Material You seed: Finora emerald (hue ~160) */
-  --background: oklch(0.985 0.008 160);
-  --foreground: oklch(0.22 0.03 160);
-  --surface: oklch(0.985 0.008 160);
-  --surface-dim: oklch(0.92 0.012 160);
-  --surface-bright: oklch(0.99 0.006 160);
-  --surface-container-lowest: oklch(1 0 0);
-  --surface-container-low: oklch(0.97 0.01 160);
-  --surface-container: oklch(0.955 0.014 160);
-  --surface-container-high: oklch(0.935 0.018 160);
-  --surface-container-highest: oklch(0.915 0.02 160);
-  --card: oklch(0.995 0.005 160);
-  --card-foreground: oklch(0.22 0.03 160);
-  --popover: oklch(0.995 0.005 160);
-  --popover-foreground: oklch(0.22 0.03 160);
-  --primary: oklch(0.42 0.1 160);
-  --primary-foreground: oklch(0.98 0.01 160);
-  --primary-container: oklch(0.9 0.06 160);
-  --on-primary-container: oklch(0.22 0.05 160);
-  --secondary: oklch(0.94 0.02 160);
-  --secondary-foreground: oklch(0.28 0.04 160);
-  --secondary-container: oklch(0.9 0.035 160);
-  --on-secondary-container: oklch(0.26 0.04 160);
-  --tertiary: oklch(0.48 0.08 85);
-  --tertiary-container: oklch(0.92 0.05 85);
-  --on-tertiary-container: oklch(0.28 0.05 85);
-  --muted: oklch(0.95 0.012 160);
-  --muted-foreground: oklch(0.48 0.025 160);
-  --on-surface-variant: oklch(0.45 0.03 160);
-  --accent: oklch(0.93 0.03 160);
-  --accent-foreground: oklch(0.28 0.04 160);
-  --destructive: oklch(0.55 0.2 25);
-  --border: oklch(0.88 0.02 160);
-  --outline: oklch(0.55 0.03 160);
-  --outline-variant: oklch(0.82 0.025 160);
-  --input: oklch(0.9 0.02 160);
-  --ring: oklch(0.55 0.08 160);
-  --chart-1: oklch(0.55 0.12 160);
-  --chart-2: oklch(0.55 0.04 240);
-  --chart-3: oklch(0.65 0.08 90);
-  --chart-4: oklch(0.45 0.06 200);
-  --chart-5: oklch(0.7 0.05 40);
-  --radius: 0.75rem;
-  --sidebar: oklch(0.97 0.012 160);
-  --sidebar-foreground: oklch(0.25 0.03 160);
-  --sidebar-primary: oklch(0.42 0.1 160);
-  --sidebar-primary-foreground: oklch(0.98 0.01 160);
-  --sidebar-accent: oklch(0.93 0.03 160);
-  --sidebar-accent-foreground: oklch(0.25 0.03 160);
-  --sidebar-border: oklch(0.9 0.02 160);
-  --sidebar-ring: oklch(0.55 0.08 160);
+  --background: #f3f7f4;
+  --foreground: #0b1411;
+  --surface: #f3f7f4;
+  --surface-dim: #e5ece8;
+  --surface-bright: #ffffff;
+  --surface-elevated: #ffffff;
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #eef3f0;
+  --surface-container: #e5ece8;
+  --surface-container-high: #dce5e0;
+  --surface-container-highest: #d0dbd5;
+  --card: #ffffff;
+  --card-foreground: #0b1411;
+  --popover: #ffffff;
+  --popover-foreground: #0b1411;
+  --primary: #1f9a6e;
+  --primary-foreground: #f3f7f4;
+  --primary-container: #d4f5e8;
+  --on-primary-container: #0b3d2c;
+  --secondary: #7c6bc4;
+  --secondary-foreground: #f3f7f4;
+  --secondary-container: #ebe4ff;
+  --on-secondary-container: #2e2558;
+  --tertiary: #c4892a;
+  --tertiary-container: #fdecc8;
+  --on-tertiary-container: #4a3208;
+  --muted: #e5ece8;
+  --muted-foreground: #5f7369;
+  --on-surface-variant: #5f7369;
+  --accent: #d4f5e8;
+  --accent-foreground: #0b3d2c;
+  --destructive: #f16c78;
+  --warning: #f5b94c;
+  --warning-foreground: #3d2e08;
+  --border: #c5d2cb;
+  --outline: #5f7369;
+  --outline-variant: #c5d2cb;
+  --input: #c5d2cb;
+  --ring: #35d99a;
+  --chart-1: #35d99a;
+  --chart-2: #a78bfa;
+  --chart-3: #f5b94c;
+  --chart-4: #f16c78;
+  --chart-5: #91a39a;
+  --radius: 1rem;
+  --sidebar: #eef3f0;
+  --sidebar-foreground: #0b1411;
+  --sidebar-primary: #1f9a6e;
+  --sidebar-primary-foreground: #f3f7f4;
+  --sidebar-accent: #d4f5e8;
+  --sidebar-accent-foreground: #0b3d2c;
+  --sidebar-border: #c5d2cb;
+  --sidebar-ring: #35d99a;
 }
 
 .dark {
-  --background: oklch(0.14 0.012 160);
-  --foreground: oklch(0.97 0.008 160);
-  --surface: oklch(0.14 0.012 160);
-  --surface-dim: oklch(0.14 0.012 160);
-  --surface-bright: oklch(0.26 0.02 160);
-  --surface-container-lowest: oklch(0.11 0.01 160);
-  --surface-container-low: oklch(0.175 0.014 160);
-  --surface-container: oklch(0.2 0.016 160);
-  --surface-container-high: oklch(0.235 0.018 160);
-  --surface-container-highest: oklch(0.27 0.02 160);
-  --card: oklch(0.2 0.016 160);
-  --card-foreground: oklch(0.97 0.008 160);
-  --popover: oklch(0.22 0.018 160);
-  --popover-foreground: oklch(0.97 0.008 160);
-  --primary: oklch(0.8 0.11 160);
-  --primary-foreground: oklch(0.16 0.03 160);
-  --primary-container: oklch(0.32 0.06 160);
-  --on-primary-container: oklch(0.9 0.05 160);
-  --secondary: oklch(0.26 0.018 160);
-  --secondary-foreground: oklch(0.95 0.01 160);
-  --secondary-container: oklch(0.3 0.04 160);
-  --on-secondary-container: oklch(0.9 0.03 160);
-  --tertiary: oklch(0.82 0.08 85);
-  --tertiary-container: oklch(0.32 0.05 85);
-  --on-tertiary-container: oklch(0.92 0.04 85);
-  --muted: oklch(0.24 0.015 160);
-  --muted-foreground: oklch(0.74 0.02 160);
-  --on-surface-variant: oklch(0.78 0.025 160);
-  --accent: oklch(0.28 0.035 160);
-  --accent-foreground: oklch(0.96 0.01 160);
-  --destructive: oklch(0.7 0.17 25);
-  --border: oklch(0.92 0.02 160 / 14%);
-  --outline: oklch(0.7 0.025 160);
-  --outline-variant: oklch(0.35 0.025 160);
-  --input: oklch(0.92 0.02 160 / 16%);
-  --ring: oklch(0.72 0.1 160);
-  --chart-1: oklch(0.75 0.12 160);
-  --chart-2: oklch(0.68 0.06 240);
-  --chart-3: oklch(0.78 0.1 90);
-  --chart-4: oklch(0.65 0.08 200);
-  --chart-5: oklch(0.78 0.08 40);
-  --sidebar: oklch(0.165 0.014 160);
-  --sidebar-foreground: oklch(0.96 0.01 160);
-  --sidebar-primary: oklch(0.8 0.11 160);
-  --sidebar-primary-foreground: oklch(0.16 0.03 160);
-  --sidebar-accent: oklch(0.26 0.04 160);
-  --sidebar-accent-foreground: oklch(0.98 0.01 160);
-  --sidebar-border: oklch(0.92 0.02 160 / 12%);
-  --sidebar-ring: oklch(0.72 0.1 160);
+  --background: #080f0d;
+  --foreground: #f3f7f4;
+  --surface: #080f0d;
+  --surface-dim: #080f0d;
+  --surface-bright: #18251f;
+  --surface-elevated: #18251f;
+  --surface-container-lowest: #0b1411;
+  --surface-container-low: #0f1915;
+  --surface-container: #111c18;
+  --surface-container-high: #18251f;
+  --surface-container-highest: #1e2e27;
+  --card: #111c18;
+  --card-foreground: #f3f7f4;
+  --popover: #18251f;
+  --popover-foreground: #f3f7f4;
+  --primary: #35d99a;
+  --primary-foreground: #08140f;
+  --primary-container: #143d2e;
+  --on-primary-container: #b8f5dc;
+  --secondary: #a78bfa;
+  --secondary-foreground: #120c28;
+  --secondary-container: #2a2150;
+  --on-secondary-container: #e4dbff;
+  --tertiary: #f5b94c;
+  --tertiary-container: #3d2e08;
+  --on-tertiary-container: #fdecc8;
+  --muted: #18251f;
+  --muted-foreground: #91a39a;
+  --on-surface-variant: #91a39a;
+  --accent: #143d2e;
+  --accent-foreground: #b8f5dc;
+  --destructive: #f16c78;
+  --warning: #f5b94c;
+  --warning-foreground: #08140f;
+  --border: #26362f;
+  --outline: #91a39a;
+  --outline-variant: #26362f;
+  --input: #26362f;
+  --ring: #35d99a;
+  --chart-1: #35d99a;
+  --chart-2: #a78bfa;
+  --chart-3: #f5b94c;
+  --chart-4: #f16c78;
+  --chart-5: #91a39a;
+  --sidebar: #0b1411;
+  --sidebar-foreground: #f3f7f4;
+  --sidebar-primary: #35d99a;
+  --sidebar-primary-foreground: #08140f;
+  --sidebar-accent: #143d2e;
+  --sidebar-accent-foreground: #b8f5dc;
+  --sidebar-border: #26362f;
+  --sidebar-ring: #35d99a;
 }
 
 @layer base {
@@ -185,7 +193,9 @@
   body {
     @apply bg-background text-foreground;
   }
-  /* Larger tap targets & readable inputs on iOS */
+  .tabular-money {
+    font-variant-numeric: tabular-nums;
+  }
   input,
   select,
   textarea,
@@ -194,7 +204,6 @@
   }
 }
 
-/* Standalone / Add to Home Screen: fill the screen cleanly */
 @media all and (display-mode: standalone) {
   html,
   body {
@@ -202,7 +211,6 @@
   }
 }
 
-/* Soften page titles on narrow phones without editing every page */
 @media (max-width: 639px) {
   h1.font-heading.text-3xl {
     font-size: 1.5rem;
@@ -210,38 +218,15 @@
   }
 }
 
-/* Worthful-inspired mobile surfaces — soft pastel, quiet elevation */
 @media (max-width: 767px) {
   :root {
     --radius: 1.25rem;
-    --surface: oklch(0.975 0.012 160);
-    --surface-container-lowest: oklch(1 0 0);
-    --surface-container-low: oklch(0.98 0.01 160);
-    --surface-container: oklch(0.965 0.014 160);
-    --surface-container-high: oklch(0.945 0.02 160);
-    --surface-container-highest: oklch(0.925 0.025 160);
-    --background: oklch(0.975 0.012 160);
-  }
-
-  .dark {
-    --surface: oklch(0.145 0.014 160);
-    --background: oklch(0.145 0.014 160);
-  }
-
-  body {
-    background-color: var(--surface);
   }
 
   [data-slot="card"] {
     border-radius: 1.5rem;
-    background-color: var(--surface-container-lowest);
-    --tw-ring-shadow: 0 0 #0000;
+    background-color: var(--card);
     box-shadow: none;
-    outline: none;
-  }
-
-  .dark [data-slot="card"] {
-    background-color: var(--surface-container);
   }
 
   [data-slot="button"] {
@@ -249,34 +234,21 @@
   }
 }
 
-/* Mobile overview tiles & wallet cards — @utility so max-md: variants work */
 @utility mobile-hero {
   border-radius: 1.75rem;
-  background:
-    linear-gradient(
-      160deg,
-      color-mix(in oklch, var(--primary-container) 75%, white) 0%,
-      color-mix(in oklch, var(--surface-container-lowest) 90%, var(--tertiary-container)) 100%
-    );
-  :is(.dark *)& {
-    background:
-      linear-gradient(
-        160deg,
-        color-mix(in oklch, var(--primary-container) 80%, transparent) 0%,
-        var(--surface-container) 100%
-      );
-  }
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--primary-container) 80%, transparent) 0%,
+    var(--surface-container) 100%
+  );
 }
 
 @utility mobile-tile {
   border-radius: 1.35rem;
-  background-color: var(--surface-container-lowest);
+  background-color: var(--card);
   transition:
     transform 160ms ease,
     background-color 160ms ease;
-  :is(.dark &) {
-    background-color: var(--surface-container);
-  }
   &:active {
     transform: scale(0.985);
   }
@@ -289,44 +261,26 @@
 }
 
 @utility mobile-tile-mint {
-  background-color: color-mix(in oklch, var(--primary-container) 55%, white);
-  :is(.dark &) {
-    background-color: color-mix(in oklch, var(--primary-container) 70%, transparent);
-  }
+  background-color: color-mix(in srgb, var(--primary-container) 70%, transparent);
 }
 
 @utility mobile-tile-sand {
-  background-color: color-mix(in oklch, var(--tertiary-container) 65%, white);
-  :is(.dark &) {
-    background-color: color-mix(in oklch, var(--tertiary-container) 55%, transparent);
-  }
+  background-color: color-mix(in srgb, var(--tertiary-container) 55%, transparent);
 }
 
 @utility mobile-tile-sky {
-  background-color: oklch(0.94 0.03 230);
-  :is(.dark &) {
-    background-color: oklch(0.28 0.04 230);
-  }
+  background-color: color-mix(in srgb, var(--secondary-container) 70%, transparent);
 }
 
 @utility mobile-tile-rose {
-  background-color: oklch(0.95 0.03 20);
-  :is(.dark &) {
-    background-color: oklch(0.28 0.04 20);
-  }
+  background-color: color-mix(in srgb, var(--destructive) 18%, transparent);
 }
 
 @utility mobile-wallet-card {
   border-radius: 1.5rem;
   aspect-ratio: 1.65 / 1;
   color: white;
-  background:
-    linear-gradient(
-      135deg,
-      oklch(0.42 0.1 160) 0%,
-      oklch(0.35 0.08 180) 55%,
-      oklch(0.3 0.06 200) 100%
-    );
+  background: linear-gradient(135deg, #1f9a6e 0%, #143d2e 55%, #0b1411 100%);
 }
 
 @utility mobile-section-label {
@@ -335,4 +289,10 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--on-surface-variant);
+}
+
+@utility finora-surface {
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
 }

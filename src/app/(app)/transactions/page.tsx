@@ -1,7 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Download,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { api } from "@/lib/client-api";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import type { Currency } from "@/types";
@@ -18,20 +30,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { useI18n } from "@/components/i18n-provider";
 import {
   getPayCycleBounds,
@@ -44,8 +42,18 @@ import {
   ccSpendHeadroom,
   isCcExpenseBlocked,
 } from "@/lib/financial/cc-spend-limit";
+import { formatChangePct } from "@/lib/financial/change-pct";
+import { resolveBudgetCategoryVisual } from "@/lib/budget-category-ui";
+import { cn } from "@/lib/utils";
 
-type PeriodPreset = "current" | "previous" | "last3" | "custom";
+type PeriodPreset =
+  | "current"
+  | "month"
+  | "prevMonth"
+  | "last7"
+  | "last30"
+  | "previous"
+  | "custom";
 
 type Account = {
   _id: string;
@@ -65,10 +73,21 @@ type Tx = {
   amount: number;
   currency: Currency;
   description?: string;
+  notes?: string;
   date: string;
   accountId?: { _id?: string; name?: string; currency?: Currency };
   categoryId?: { _id?: string; name?: string; type?: string };
   counterpartyAccountId?: { _id?: string; name?: string };
+};
+
+type TxSummary = {
+  income: number;
+  expense: number;
+  transfer: number;
+  transferCount: number;
+  count: number;
+  incomeChangePercent: number | null;
+  expenseChangePercent: number | null;
 };
 
 type TxListResponse = {
@@ -77,6 +96,7 @@ type TxListResponse = {
   limit: number;
   skip: number;
   hasMore: boolean;
+  summary: TxSummary | null;
 };
 
 type TxType = "INCOME" | "EXPENSE" | "TRANSFER";
@@ -87,16 +107,21 @@ function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
-/** Local `YYYY-MM-DDTHH:mm` for datetime-local inputs (avoids UTC day shift). */
 function toDateTimeLocalValue(value?: string | Date) {
   const d = value ? new Date(value) : new Date();
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-function formatTxDate(value: string, locale: string) {
+function dayKey(value: string) {
+  const d = new Date(value);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function formatDayHeading(value: string, locale: string) {
   return new Date(value).toLocaleDateString(locale, {
-    day: "2-digit",
-    month: "2-digit",
+    weekday: "long",
+    day: "numeric",
+    month: "short",
     year: "numeric",
   });
 }
@@ -111,15 +136,6 @@ function txLabel(tx: Tx) {
   );
 }
 
-function txMeta(tx: Tx, t: (key: string) => string) {
-  const parts = [
-    typeLabel(tx.type, t),
-    tx.categoryId?.name,
-    tx.accountId?.name,
-  ].filter(Boolean);
-  return parts.join(" · ");
-}
-
 function listParams(filters: {
   q: string;
   type: string;
@@ -128,6 +144,7 @@ function listParams(filters: {
   from: string;
   to: string;
   skip: number;
+  summary?: boolean;
 }) {
   const params = new URLSearchParams();
   if (filters.q.trim()) params.set("q", filters.q.trim());
@@ -138,14 +155,12 @@ function listParams(filters: {
   if (filters.to) params.set("to", filters.to);
   params.set("limit", String(PAGE_SIZE));
   params.set("skip", String(filters.skip));
+  if (filters.summary === false) params.set("summary", "0");
   return params;
 }
 
-function resolvePeriodRange(
-  preset: Exclude<PeriodPreset, "custom">,
-  paydayDay: number
-) {
-  const current = periodFromDate(paydayDay);
+function resolvePeriodRange(preset: Exclude<PeriodPreset, "custom">, paydayDay: number) {
+  const now = new Date();
   if (preset === "current") {
     const cycle = getPayCycleBounds(paydayDay);
     return {
@@ -155,6 +170,7 @@ function resolvePeriodRange(
     };
   }
   if (preset === "previous") {
+    const current = periodFromDate(paydayDay);
     const cycle = getPayCycleForPeriod(paydayDay, shiftPeriodRef(current, 1));
     return {
       from: toDateInputValue(cycle.start),
@@ -162,27 +178,49 @@ function resolvePeriodRange(
       label: cycle.label,
     };
   }
-  const oldest = getPayCycleForPeriod(paydayDay, shiftPeriodRef(current, 2));
-  const newest = getPayCycleBounds(paydayDay);
-  const label = `${oldest.start.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-  })} – ${newest.end.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  })}`;
+  if (preset === "month") {
+    const start = new Date(now.getFullYear(), now.getMonth(), 1);
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    return {
+      from: toDateInputValue(start),
+      to: toDateInputValue(end),
+      label: start.toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+    };
+  }
+  if (preset === "prevMonth") {
+    const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const end = new Date(now.getFullYear(), now.getMonth(), 0);
+    return {
+      from: toDateInputValue(start),
+      to: toDateInputValue(end),
+      label: start.toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+    };
+  }
+  if (preset === "last7") {
+    const end = now;
+    const start = new Date(now);
+    start.setDate(start.getDate() - 6);
+    return {
+      from: toDateInputValue(start),
+      to: toDateInputValue(end),
+      label: `${toDateInputValue(start)} – ${toDateInputValue(end)}`,
+    };
+  }
+  const end = now;
+  const start = new Date(now);
+  start.setDate(start.getDate() - 29);
   return {
-    from: toDateInputValue(oldest.start),
-    to: toDateInputValue(newest.end),
-    label,
+    from: toDateInputValue(start),
+    to: toDateInputValue(end),
+    label: `${toDateInputValue(start)} – ${toDateInputValue(end)}`,
   };
 }
 
 function amountClass(type: string) {
-  if (type === "INCOME") return "text-emerald-800 dark:text-emerald-300";
-  if (type === "EXPENSE") return "text-rose-700 dark:text-rose-400";
-  return "";
+  if (type === "INCOME") return "text-primary";
+  if (type === "EXPENSE") return "text-destructive";
+  if (type === "TRANSFER") return "text-sky-400";
+  return "text-muted-foreground";
 }
 
 function amountPrefix(type: string) {
@@ -191,20 +229,25 @@ function amountPrefix(type: string) {
   return "";
 }
 
-function typeLabel(
-  type: string,
-  t: (key: string) => string
-) {
+function typeLabel(type: string, t: (key: string) => string) {
   if (type === "INCOME") return t("transactions.income");
   if (type === "EXPENSE") return t("transactions.expense");
   if (type === "TRANSFER") return t("transactions.transfer");
   return type;
 }
 
+function TypeIcon({ type }: { type: string }) {
+  if (type === "INCOME") return <ArrowDownLeft className="size-4" />;
+  if (type === "TRANSFER") return <ArrowLeftRight className="size-4" />;
+  return <ArrowUpRight className="size-4" />;
+}
+
 export default function TransactionsPage() {
   const { t, intlLocale } = useI18n();
+  const searchParams = useSearchParams();
   const [txs, setTxs] = useState<Tx[]>([]);
   const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState<TxSummary | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -220,6 +263,7 @@ export default function TransactionsPage() {
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("current");
   const [periodLabel, setPeriodLabel] = useState("");
   const [paydayDay, setPaydayDay] = useState(25);
+  const [menuTxId, setMenuTxId] = useState<string | null>(null);
 
   const [open, setOpen] = useState(false);
   const [formType, setFormType] = useState<TxType>("EXPENSE");
@@ -239,7 +283,7 @@ export default function TransactionsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Tx | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const money = (amount: number, currency: Currency) =>
+  const money = (amount: number, currency: Currency = "IDR") =>
     formatMoney(amount, currency, intlLocale);
 
   useEffect(() => {
@@ -253,6 +297,7 @@ export default function TransactionsPage() {
         ]);
         const payday = settings.paydayDay ?? 25;
         const range = resolvePeriodRange("current", payday);
+        const initialAccountId = searchParams.get("accountId") ?? "";
         setAccounts(accountList.filter((a) => a.isActive));
         setCategories(categoryList);
         setPaydayDay(payday);
@@ -260,12 +305,13 @@ export default function TransactionsPage() {
         setPeriodLabel(range.label);
         setFrom(range.from);
         setTo(range.to);
+        setAccountId(initialAccountId);
 
         const data = await api<TxListResponse>(
           `/api/transactions?${listParams({
             q: "",
             type: "",
-            accountId: "",
+            accountId: initialAccountId,
             categoryId: "",
             from: range.from,
             to: range.to,
@@ -275,13 +321,16 @@ export default function TransactionsPage() {
         setTxs(data.items);
         setTotal(data.total);
         setHasMore(data.hasMore);
+        setSummary(data.summary);
       } catch (e) {
         toast.error(e instanceof Error ? e.message : t("common.failed"));
       } finally {
         setLoading(false);
       }
     })();
-  }, []);
+    // Initial load only — URL account filter applied once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [t]);
 
   const incomeCategories = useMemo(
     () => categories.filter((c) => c.type === "INCOME"),
@@ -353,6 +402,19 @@ export default function TransactionsPage() {
     editAccountOptions,
   ]);
 
+  const grouped = useMemo(() => {
+    const map = new Map<string, { date: string; items: Tx[]; net: number }>();
+    for (const tx of txs) {
+      const key = dayKey(tx.date);
+      const row = map.get(key) ?? { date: tx.date, items: [], net: 0 };
+      row.items.push(tx);
+      if (tx.type === "INCOME") row.net += tx.amount;
+      else if (tx.type === "EXPENSE") row.net -= tx.amount;
+      map.set(key, row);
+    }
+    return [...map.values()];
+  }, [txs]);
+
   function resetFormDefaults(accountList: Account[] = accounts) {
     setFormType("EXPENSE");
     const first = accountList[0];
@@ -398,12 +460,14 @@ export default function TransactionsPage() {
           from,
           to,
           skip,
+          summary: !append,
           ...overrides,
         })}`
       );
       setTxs((prev) => (append ? [...prev, ...data.items] : data.items));
       setTotal(data.total);
       setHasMore(data.hasMore);
+      if (!append && data.summary) setSummary(data.summary);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t("common.failed"));
     } finally {
@@ -432,6 +496,32 @@ export default function TransactionsPage() {
 
   function refreshList() {
     return fetchList(0, false);
+  }
+
+  function exportCsv() {
+    const lines = [
+      ["date", "type", "description", "category", "account", "amount", "currency"].join(","),
+      ...txs.map((tx) =>
+        [
+          new Date(tx.date).toISOString(),
+          tx.type,
+          JSON.stringify(tx.description ?? ""),
+          JSON.stringify(tx.categoryId?.name ?? ""),
+          JSON.stringify(tx.accountId?.name ?? ""),
+          String(tx.amount),
+          tx.currency,
+        ].join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `finora-transactions-${from || "all"}-${to || "all"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
@@ -480,6 +570,7 @@ export default function TransactionsPage() {
               ? form.get("categoryId") || undefined
               : undefined,
           description: form.get("description") || undefined,
+          notes: form.get("notes") || undefined,
           date: form.get("date"),
         }),
       });
@@ -508,6 +599,7 @@ export default function TransactionsPage() {
       toast.error(t("transactions.transferNoEdit"));
       return;
     }
+    setMenuTxId(null);
     setEditing(tx);
     setEditAccountId(tx.accountId?._id ?? "");
     setEditCurrency(tx.currency);
@@ -577,510 +669,586 @@ export default function TransactionsPage() {
     }
   }
 
+  const selectClass =
+    "flex h-10 w-full rounded-xl border border-border bg-card px-3 text-sm";
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="hidden min-w-0 md:block">
-          <h1 className="font-heading text-3xl font-semibold">
+    <div className="space-y-5 pb-8 md:space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h1 className="font-heading text-3xl font-semibold tracking-tight md:text-4xl">
             {t("transactions.title")}
           </h1>
-          <p className="text-sm text-muted-foreground sm:text-base">
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             {t("transactions.subtitle")}
           </p>
         </div>
-        <Dialog
-          open={open}
-          onOpenChange={(v) => {
-            setOpen(v);
-            if (!v) return;
-            resetFormDefaults();
-            void (async () => {
-              try {
-                const accountList = (
-                  await api<Account[]>("/api/accounts")
-                ).filter((a) => a.isActive);
-                setAccounts(accountList);
-                resetFormDefaults(accountList);
-              } catch (e) {
-                toast.error(
-                  e instanceof Error ? e.message : t("common.failed")
-                );
-              }
-            })();
-          }}
-        >
-          <DialogTrigger
-            render={<Button className="w-full touch-manipulation sm:w-auto" />}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="gap-1.5 rounded-full"
+            onClick={exportCsv}
+            disabled={txs.length === 0}
           >
-            {t("transactions.add")}
-          </DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{t("transactions.newTransaction")}</DialogTitle>
-            </DialogHeader>
-            <form
-              key={open ? "open" : "closed"}
-              className="space-y-3"
-              onSubmit={onCreate}
+            <Download className="size-4" />
+            {t("transactions.export")}
+          </Button>
+          <Dialog
+            open={open}
+            onOpenChange={(v) => {
+              setOpen(v);
+              if (!v) return;
+              resetFormDefaults();
+              void (async () => {
+                try {
+                  const accountList = (
+                    await api<Account[]>("/api/accounts")
+                  ).filter((a) => a.isActive);
+                  setAccounts(accountList);
+                  resetFormDefaults(accountList);
+                } catch (e) {
+                  toast.error(
+                    e instanceof Error ? e.message : t("common.failed")
+                  );
+                }
+              })();
+            }}
+          >
+            <DialogTrigger
+              render={
+                <Button className="gap-1.5 rounded-full touch-manipulation" />
+              }
             >
-              <div className="space-y-2">
-                <Label>{t("common.type")}</Label>
-                <select
-                  name="type"
-                  className="flex h-9 w-full rounded-md border px-3 text-sm"
-                  value={formType}
-                  onChange={(e) => setFormType(e.target.value as TxType)}
-                >
-                  <option value="INCOME">{t("transactions.income")}</option>
-                  <option value="EXPENSE">{t("transactions.expense")}</option>
-                  <option value="TRANSFER">{t("transactions.transfer")}</option>
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <Label>{t("common.amount")}</Label>
-                  <CurrencyAmountInput
-                    name="amount"
-                    currency={formCurrency}
-                    value={formAmountMajor}
-                    onValueChange={setFormAmountMajor}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("common.currency")}</Label>
-                  <select
-                    name="currency"
-                    className="flex h-9 w-full rounded-md border px-3 text-sm"
-                    value={formCurrency}
-                    onChange={(e) =>
-                      setFormCurrency(e.target.value as Currency)
-                    }
-                  >
-                    <option value="IDR">IDR</option>
-                    <option value="EUR">EUR</option>
-                  </select>
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>
-                  {formType === "TRANSFER"
-                    ? t("transactions.fromAccount")
-                    : t("common.account")}
-                </Label>
-                <select
-                  name="accountId"
-                  className="flex h-9 w-full rounded-md border px-3 text-sm"
-                  required
-                  value={formAccountId}
-                  onChange={(e) => {
-                    const id = e.target.value;
-                    setFormAccountId(id);
-                    const account = accounts.find((a) => a._id === id);
-                    if (account) setFormCurrency(account.currency);
-                  }}
-                >
-                  <option value="" disabled>
-                    {t("transactions.selectAccount")}
-                  </option>
-                  {accounts.map((a) => (
-                    <option key={a._id} value={a._id}>
-                      {a.name} ({a.currency})
-                    </option>
+              <Plus className="size-4" />
+              {t("transactions.add")}
+            </DialogTrigger>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>{t("transactions.newTransaction")}</DialogTitle>
+              </DialogHeader>
+              <form
+                key={open ? "open" : "closed"}
+                className="space-y-4"
+                onSubmit={onCreate}
+              >
+                <input type="hidden" name="type" value={formType} />
+                <div className="grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1">
+                  {(
+                    [
+                      ["EXPENSE", t("transactions.expense"), ArrowUpRight],
+                      ["INCOME", t("transactions.income"), ArrowDownLeft],
+                      ["TRANSFER", t("transactions.transfer"), ArrowLeftRight],
+                    ] as const
+                  ).map(([value, label, Icon]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={cn(
+                        "inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2.5 text-xs font-medium transition-colors",
+                        formType === value
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                      onClick={() => setFormType(value)}
+                    >
+                      <Icon className="size-3.5" />
+                      {label}
+                    </button>
                   ))}
-                </select>
-                {accounts.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t("transactions.noActiveAccounts")}
-                  </p>
-                ) : null}
-                {formCcGuard ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t("transactions.ccAvailableLabel", {
-                      available: money(
-                        formCcGuard.headroom,
-                        formCcGuard.currency
-                      ),
-                    })}
-                  </p>
-                ) : null}
-                {formCcGuard?.blocked ? (
-                  <p
-                    role="alert"
-                    className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                  >
-                    {formCcGuard.headroom <= 0
-                      ? t("transactions.ccLimitZero")
-                      : t("transactions.ccLimitExceeded", {
-                          available: money(
-                            formCcGuard.headroom,
-                            formCcGuard.currency
-                          ),
-                        })}
-                  </p>
-                ) : null}
-              </div>
-              {formType === "TRANSFER" ? (
-                <div className="space-y-2">
-                  <Label>{t("transactions.toAccount")}</Label>
-                  <select
-                    name="toAccountId"
-                    className="flex h-9 w-full rounded-md border px-3 text-sm"
-                    required
-                    defaultValue=""
-                  >
-                    <option value="" disabled>
-                      {t("transactions.selectToAccount")}
-                    </option>
-                    {accounts
-                      .filter((a) => a._id !== formAccountId)
-                      .map((a) => (
-                        <option key={a._id} value={a._id}>
-                          {a.name} ({a.currency})
-                        </option>
-                      ))}
-                  </select>
                 </div>
-              ) : (
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-2">
+                    <Label>{t("common.amount")}</Label>
+                    <CurrencyAmountInput
+                      name="amount"
+                      currency={formCurrency}
+                      value={formAmountMajor}
+                      onValueChange={setFormAmountMajor}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>{t("common.currency")}</Label>
+                    <select
+                      name="currency"
+                      className={selectClass}
+                      value={formCurrency}
+                      onChange={(e) =>
+                        setFormCurrency(e.target.value as Currency)
+                      }
+                    >
+                      <option value="IDR">IDR</option>
+                      <option value="EUR">EUR</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div className="space-y-2">
-                  <Label>{t("common.category")}</Label>
+                  <Label>
+                    {formType === "TRANSFER"
+                      ? t("transactions.fromAccount")
+                      : t("common.account")}
+                  </Label>
                   <select
-                    name="categoryId"
-                    className="flex h-9 w-full rounded-md border px-3 text-sm"
+                    name="accountId"
+                    className={selectClass}
                     required
-                    defaultValue=""
+                    value={formAccountId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setFormAccountId(id);
+                      const account = accounts.find((a) => a._id === id);
+                      if (account) setFormCurrency(account.currency);
+                    }}
                   >
                     <option value="" disabled>
-                      {t("transactions.selectCategory")}
+                      {t("transactions.selectAccount")}
                     </option>
-                    {categoryOptions.map((c) => (
-                      <option key={c._id} value={c._id}>
-                        {c.name}
+                    {accounts.map((a) => (
+                      <option key={a._id} value={a._id}>
+                        {a.name} ({a.currency})
                       </option>
                     ))}
                   </select>
-                  {categoryOptions.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      {t("transactions.noCategoriesForType", {
-                        type:
-                          formType === "INCOME"
-                            ? t("transactions.income").toLowerCase()
-                            : t("transactions.expense").toLowerCase(),
-                      })}
+                  {formCcGuard?.blocked ? (
+                    <p
+                      role="alert"
+                      className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                    >
+                      {formCcGuard.headroom <= 0
+                        ? t("transactions.ccLimitZero")
+                        : t("transactions.ccLimitExceeded", {
+                            available: money(
+                              formCcGuard.headroom,
+                              formCcGuard.currency
+                            ),
+                          })}
                     </p>
                   ) : null}
                 </div>
-              )}
-              <div className="space-y-2">
-                <Label>{t("common.date")}</Label>
-                <Input
-                  name="date"
-                  type="datetime-local"
-                  required
-                  defaultValue={toDateTimeLocalValue()}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("common.description")}</Label>
-                <Input
-                  name="description"
-                  placeholder={t("transactions.optionalPlaceholder")}
-                />
-              </div>
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={Boolean(formCcGuard?.blocked)}
-              >
-                {t("common.save")}
-              </Button>
-            </form>
-          </DialogContent>
-        </Dialog>
+
+                {formType === "TRANSFER" ? (
+                  <div className="space-y-2">
+                    <Label>{t("transactions.toAccount")}</Label>
+                    <select
+                      name="toAccountId"
+                      className={selectClass}
+                      required
+                      defaultValue=""
+                    >
+                      <option value="" disabled>
+                        {t("transactions.selectToAccount")}
+                      </option>
+                      {accounts
+                        .filter((a) => a._id !== formAccountId)
+                        .map((a) => (
+                          <option key={a._id} value={a._id}>
+                            {a.name} ({a.currency})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Label>{t("common.category")}</Label>
+                    <select
+                      name="categoryId"
+                      className={selectClass}
+                      required
+                      defaultValue=""
+                    >
+                      <option value="" disabled>
+                        {t("transactions.selectCategory")}
+                      </option>
+                      {categoryOptions.map((c) => (
+                        <option key={c._id} value={c._id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <Label>{t("common.date")}</Label>
+                  <Input
+                    name="date"
+                    type="datetime-local"
+                    required
+                    defaultValue={toDateTimeLocalValue()}
+                    className="h-10 rounded-xl"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>{t("common.description")}</Label>
+                  <Input
+                    name="description"
+                    placeholder={t("transactions.descriptionPlaceholder")}
+                    className="h-10 rounded-xl"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>{t("transactions.notes")}</Label>
+                  <Input
+                    name="notes"
+                    placeholder={t("transactions.notesPlaceholder")}
+                    className="h-10 rounded-xl"
+                  />
+                </div>
+
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={() => setOpen(false)}
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="rounded-full"
+                    disabled={Boolean(formCcGuard?.blocked)}
+                  >
+                    {t("transactions.saveTransaction")}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
       </div>
 
-      <Card className="max-md:border-0 max-md:bg-surface-container-lowest max-md:shadow-none dark:max-md:bg-surface-container">
-        <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 pb-4">
-          <CardTitle>{t("transactions.filters")}</CardTitle>
-          <p className="text-sm text-muted-foreground tabular-nums">
-            {loading
-              ? t("common.loading")
-              : t("transactions.countLabel", { count: total })}
+      {/* KPI */}
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <div className="finora-surface p-4">
+          <p className="text-xs text-muted-foreground">
+            {t("transactions.kpiIncome")}
           </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-x-3 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="space-y-1.5 sm:col-span-2 lg:col-span-1">
-              <Label htmlFor="filter-period">{t("transactions.period")}</Label>
-              <select
-                id="filter-period"
-                className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-                value={periodPreset}
-                onChange={(e) =>
-                  applyPeriodPreset(e.target.value as PeriodPreset)
-                }
-              >
-                <option value="current">{t("transactions.periodCurrent")}</option>
-                <option value="previous">
-                  {t("transactions.periodPrevious")}
-                </option>
-                <option value="last3">{t("transactions.periodLast3")}</option>
-                <option value="custom">{t("transactions.periodCustom")}</option>
-              </select>
-              {periodPreset !== "custom" && periodLabel ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("transactions.periodHint", { label: periodLabel })}
-                </p>
-              ) : null}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="filter-q">{t("common.search")}</Label>
-              <Input
-                id="filter-q"
-                placeholder={t("transactions.searchPlaceholder")}
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void applyFilters();
-                }}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="filter-type">{t("common.type")}</Label>
-              <select
-                id="filter-type"
-                className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-                value={type}
-                onChange={(e) => {
-                  setType(e.target.value);
-                  setCategoryId("");
-                }}
-              >
-                <option value="">{t("transactions.allTypes")}</option>
-                <option value="INCOME">{t("transactions.income")}</option>
-                <option value="EXPENSE">{t("transactions.expense")}</option>
-                <option value="TRANSFER">{t("transactions.transfer")}</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="filter-account">{t("common.account")}</Label>
-              <select
-                id="filter-account"
-                className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-                value={accountId}
-                onChange={(e) => setAccountId(e.target.value)}
-              >
-                <option value="">{t("transactions.allAccounts")}</option>
-                {accounts.map((a) => (
-                  <option key={a._id} value={a._id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="filter-category">{t("common.category")}</Label>
-              <select
-                id="filter-category"
-                className="flex h-9 w-full rounded-md border bg-transparent px-3 text-sm disabled:opacity-50"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                disabled={type === "TRANSFER"}
-              >
-                <option value="">{t("transactions.allCategories")}</option>
-                {filterCategoryOptions.map((c) => (
-                  <option key={c._id} value={c._id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {periodPreset === "custom" ? (
-              <>
-                <div className="space-y-1.5">
-                  <Label htmlFor="filter-from">{t("common.from")}</Label>
-                  <Input
-                    id="filter-from"
-                    type="date"
-                    value={from}
-                    onChange={(e) => {
-                      setPeriodPreset("custom");
-                      setFrom(e.target.value);
-                    }}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="filter-to">{t("common.to")}</Label>
-                  <Input
-                    id="filter-to"
-                    type="date"
-                    value={to}
-                    onChange={(e) => {
-                      setPeriodPreset("custom");
-                      setTo(e.target.value);
-                    }}
-                  />
-                </div>
-              </>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-2 border-t pt-4">
-            <Button
-              variant="outline"
-              size="sm"
-              className="touch-manipulation"
-              onClick={() => void applyFilters()}
-              disabled={loading}
-            >
-              {t("transactions.apply")}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="touch-manipulation text-muted-foreground"
-              onClick={() => {
-                const range = clearFilters();
-                void fetchList(0, false, {
-                  q: "",
-                  type: "",
-                  accountId: "",
-                  categoryId: "",
-                  from: range.from,
-                  to: range.to,
-                });
-              }}
-              disabled={loading}
-            >
-              {t("transactions.clear")}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+            {money(summary?.income ?? 0)}
+          </p>
+          <p
+            className={cn(
+              "mt-1 text-xs",
+              (summary?.incomeChangePercent ?? 0) >= 0
+                ? "text-primary"
+                : "text-destructive"
+            )}
+          >
+            {summary?.incomeChangePercent == null
+              ? "—"
+              : `${formatChangePct(summary.incomeChangePercent)} ${t("transactions.vsPrevPeriod")}`}
+          </p>
+        </div>
+        <div className="finora-surface p-4">
+          <p className="text-xs text-muted-foreground">
+            {t("transactions.kpiExpense")}
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+            {money(summary?.expense ?? 0)}
+          </p>
+          <p
+            className={cn(
+              "mt-1 text-xs",
+              (summary?.expenseChangePercent ?? 0) > 0
+                ? "text-destructive"
+                : "text-primary"
+            )}
+          >
+            {summary?.expenseChangePercent == null
+              ? "—"
+              : `${formatChangePct(summary.expenseChangePercent)} ${t("transactions.vsPrevPeriod")}`}
+          </p>
+        </div>
+        <div className="finora-surface p-4">
+          <p className="text-xs text-muted-foreground">
+            {t("transactions.kpiTransfer")}
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
+            {money(summary?.transfer ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("transactions.transferCount", {
+              count: summary?.transferCount ?? 0,
+            })}
+          </p>
+        </div>
+        <div className="finora-surface border-primary/30 bg-primary/10 p-4">
+          <p className="text-xs text-muted-foreground">
+            {t("transactions.kpiCount")}
+          </p>
+          <p className="mt-1 text-lg font-semibold tabular-nums tracking-tight md:text-2xl">
+            {summary?.count ?? total}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {periodLabel || "—"}
+          </p>
+        </div>
+      </div>
 
-      {/* Mobile clean list */}
-      <div className="space-y-2 md:hidden">
-        {txs.length === 0 ? (
-          <div className="mobile-tile px-4 py-8 text-center text-sm text-on-surface-variant">
+      {/* Filters */}
+      <section className="finora-surface space-y-3 p-4 sm:p-5">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          <select
+            className={selectClass}
+            value={periodPreset}
+            onChange={(e) =>
+              applyPeriodPreset(e.target.value as PeriodPreset)
+            }
+            aria-label={t("transactions.period")}
+          >
+            <option value="current">{t("transactions.periodCurrent")}</option>
+            <option value="month">{t("transactions.periodMonth")}</option>
+            <option value="prevMonth">
+              {t("transactions.periodPrevMonth")}
+            </option>
+            <option value="last7">{t("transactions.periodLast7")}</option>
+            <option value="last30">{t("transactions.periodLast30")}</option>
+            <option value="previous">
+              {t("transactions.periodPrevious")}
+            </option>
+            <option value="custom">{t("transactions.periodCustom")}</option>
+          </select>
+          <select
+            className={selectClass}
+            value={accountId}
+            onChange={(e) => setAccountId(e.target.value)}
+            aria-label={t("common.account")}
+          >
+            <option value="">{t("transactions.allAccounts")}</option>
+            {accounts.map((a) => (
+              <option key={a._id} value={a._id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
+            disabled={type === "TRANSFER"}
+            aria-label={t("common.category")}
+          >
+            <option value="">{t("transactions.allCategories")}</option>
+            {filterCategoryOptions.map((c) => (
+              <option key={c._id} value={c._id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className={selectClass}
+            value={type}
+            onChange={(e) => {
+              setType(e.target.value);
+              setCategoryId("");
+            }}
+            aria-label={t("common.type")}
+          >
+            <option value="">{t("transactions.allTypes")}</option>
+            <option value="INCOME">{t("transactions.income")}</option>
+            <option value="EXPENSE">{t("transactions.expense")}</option>
+            <option value="TRANSFER">{t("transactions.transfer")}</option>
+          </select>
+        </div>
+
+        {periodPreset === "custom" ? (
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              className="h-10 rounded-xl"
+            />
+            <Input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              className="h-10 rounded-xl"
+            />
+          </div>
+        ) : null}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[12rem] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder={t("transactions.searchPlaceholder")}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void applyFilters();
+              }}
+              className="h-10 rounded-xl pl-9"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            className="rounded-full text-muted-foreground"
+            onClick={() => {
+              const range = clearFilters();
+              void fetchList(0, false, {
+                q: "",
+                type: "",
+                accountId: "",
+                categoryId: "",
+                from: range.from,
+                to: range.to,
+              });
+            }}
+          >
+            {t("transactions.clear")}
+          </Button>
+          <Button
+            type="button"
+            className="rounded-full"
+            disabled={loading}
+            onClick={() => void applyFilters()}
+          >
+            {t("transactions.apply")}
+          </Button>
+        </div>
+      </section>
+
+      {/* Timeline */}
+      <div className="space-y-4">
+        {grouped.length === 0 ? (
+          <div className="finora-surface flex min-h-28 items-center justify-center px-6 py-10 text-center text-sm text-muted-foreground">
             {loading ? t("common.loading") : t("transactions.empty")}
           </div>
         ) : (
-          txs.map((tx) => (
-            <div
-              key={tx._id}
-              className="mobile-tile flex items-center gap-3 px-4 py-3"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{txLabel(tx)}</p>
-                <p className="truncate text-xs text-on-surface-variant">
-                  {formatTxDate(tx.date, intlLocale)} · {txMeta(tx, t)}
+          grouped.map((group) => (
+            <section key={dayKey(group.date)} className="finora-surface overflow-hidden">
+              <div className="flex items-center justify-between gap-3 border-b border-border/60 px-4 py-3">
+                <p className="text-sm font-medium capitalize">
+                  {formatDayHeading(group.date, intlLocale)}
+                </p>
+                <p
+                  className={cn(
+                    "text-sm font-medium tabular-nums",
+                    group.net < 0
+                      ? "text-destructive"
+                      : group.net > 0
+                        ? "text-primary"
+                        : "text-muted-foreground"
+                  )}
+                >
+                  {t("transactions.dayTotal")}{" "}
+                  {group.net > 0 ? "+" : group.net < 0 ? "−" : ""}
+                  {money(Math.abs(group.net))}
                 </p>
               </div>
-              <div className="shrink-0 text-right">
-                <p className={`font-mono text-sm font-medium ${amountClass(tx.type)}`}>
-                  {amountPrefix(tx.type)}
-                  {money(tx.amount, tx.currency)}
-                </p>
-                <div className="mt-1 flex justify-end gap-1">
-                  {tx.type !== "TRANSFER" ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 px-2 touch-manipulation text-xs"
-                      onClick={() => openEdit(tx)}
+              <ul>
+                {group.items.map((tx) => {
+                  const visual = resolveBudgetCategoryVisual(
+                    tx.categoryId?.name ?? tx.type
+                  );
+                  const Icon = visual.icon;
+                  return (
+                    <li
+                      key={tx._id}
+                      className="flex items-center gap-3 border-b border-border/40 px-4 py-3 last:border-0"
                     >
-                      {t("common.edit")}
-                    </Button>
-                  ) : null}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 px-2 touch-manipulation text-xs"
-                    onClick={() => setDeleteTarget(tx)}
-                  >
-                    {t("common.delete")}
-                  </Button>
-                </div>
-              </div>
-            </div>
+                      <div
+                        className={cn(
+                          "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                          tx.type === "INCOME"
+                            ? "bg-primary/15 text-primary"
+                            : tx.type === "TRANSFER"
+                              ? "bg-sky-500/15 text-sky-400"
+                              : `${visual.bg} ${visual.fg}`
+                        )}
+                      >
+                        {tx.type === "INCOME" || tx.type === "TRANSFER" ? (
+                          <TypeIcon type={tx.type} />
+                        ) : (
+                          <Icon className="size-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">
+                          {txLabel(tx)}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          {[
+                            tx.categoryId?.name,
+                            tx.accountId?.name,
+                            tx.type === "TRANSFER"
+                              ? `→ ${tx.counterpartyAccountId?.name ?? ""}`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      <p
+                        className={cn(
+                          "shrink-0 text-sm font-semibold tabular-nums",
+                          amountClass(tx.type)
+                        )}
+                      >
+                        {amountPrefix(tx.type)}
+                        {money(tx.amount, tx.currency)}
+                      </p>
+                      <div className="relative shrink-0">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-9 rounded-full"
+                          onClick={() =>
+                            setMenuTxId((id) =>
+                              id === tx._id ? null : tx._id
+                            )
+                          }
+                          aria-label={t("common.more")}
+                        >
+                          <MoreHorizontal className="size-4" />
+                        </Button>
+                        {menuTxId === tx._id ? (
+                          <div className="absolute right-0 z-20 mt-1 min-w-[8.5rem] overflow-hidden rounded-xl border border-border bg-[#0f1915] py-1 shadow-xl">
+                            {tx.type !== "TRANSFER" ? (
+                              <button
+                                type="button"
+                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/40"
+                                onClick={() => openEdit(tx)}
+                              >
+                                <Pencil className="size-3.5" />
+                                {t("common.edit")}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-destructive hover:bg-muted/40"
+                              onClick={() => {
+                                setMenuTxId(null);
+                                setDeleteTarget(tx);
+                              }}
+                            >
+                              <Trash2 className="size-3.5" />
+                              {t("common.delete")}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ))
         )}
       </div>
-
-      {/* Desktop table */}
-      <Card className="hidden md:block">
-        <CardContent className="pt-6">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("common.date")}</TableHead>
-                <TableHead>{t("common.description")}</TableHead>
-                <TableHead className="text-right">
-                  {t("common.amount")}
-                </TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {txs.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={4}
-                    className="py-8 text-center text-muted-foreground"
-                  >
-                    {loading ? t("common.loading") : t("transactions.empty")}
-                  </TableCell>
-                </TableRow>
-              ) : (
-                txs.map((tx) => (
-                  <TableRow key={tx._id}>
-                    <TableCell className="whitespace-nowrap align-top tabular-nums text-muted-foreground">
-                      {formatTxDate(tx.date, intlLocale)}
-                    </TableCell>
-                    <TableCell className="min-w-0">
-                      <p className="truncate font-medium">{txLabel(tx)}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {txMeta(tx, t)}
-                      </p>
-                    </TableCell>
-                    <TableCell
-                      className={`text-right align-top font-mono ${amountClass(tx.type)}`}
-                    >
-                      {amountPrefix(tx.type)}
-                      {money(tx.amount, tx.currency)}
-                    </TableCell>
-                    <TableCell className="text-right align-top">
-                      <div className="flex justify-end gap-1">
-                        {tx.type !== "TRANSFER" ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEdit(tx)}
-                          >
-                            {t("common.edit")}
-                          </Button>
-                        ) : null}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setDeleteTarget(tx)}
-                        >
-                          {t("common.delete")}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
 
       {hasMore ? (
         <div className="flex justify-center">
           <Button
             variant="outline"
-            className="touch-manipulation"
+            className="rounded-full touch-manipulation"
             disabled={loadingMore}
             onClick={() => void loadMore()}
           >
@@ -1094,6 +1262,7 @@ export default function TransactionsPage() {
         </div>
       ) : null}
 
+      {/* Edit */}
       <Dialog
         open={editOpen}
         onOpenChange={(v) => {
@@ -1101,7 +1270,7 @@ export default function TransactionsPage() {
           if (!v) setEditing(null);
         }}
       >
-        <DialogContent>
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t("transactions.editTransaction")}</DialogTitle>
           </DialogHeader>
@@ -1113,7 +1282,7 @@ export default function TransactionsPage() {
               <div className="space-y-2">
                 <Label>{t("common.account")}</Label>
                 <select
-                  className="flex h-9 w-full rounded-md border px-3 text-sm"
+                  className={selectClass}
                   required
                   value={editAccountId}
                   onChange={(e) => {
@@ -1134,16 +1303,6 @@ export default function TransactionsPage() {
                     </option>
                   ))}
                 </select>
-                {editCcGuard ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t("transactions.ccAvailableLabel", {
-                      available: money(
-                        editCcGuard.headroom,
-                        editCcGuard.currency
-                      ),
-                    })}
-                  </p>
-                ) : null}
                 {editCcGuard?.blocked ? (
                   <p
                     role="alert"
@@ -1172,7 +1331,7 @@ export default function TransactionsPage() {
               <div className="space-y-2">
                 <Label>{t("common.category")}</Label>
                 <select
-                  className="flex h-9 w-full rounded-md border px-3 text-sm"
+                  className={selectClass}
                   required
                   value={editCategoryId}
                   onChange={(e) => setEditCategoryId(e.target.value)}
@@ -1194,6 +1353,7 @@ export default function TransactionsPage() {
                   required
                   value={editDate}
                   onChange={(e) => setEditDate(e.target.value)}
+                  className="h-10 rounded-xl"
                 />
               </div>
               <div className="space-y-2">
@@ -1202,11 +1362,12 @@ export default function TransactionsPage() {
                   value={editDescription}
                   onChange={(e) => setEditDescription(e.target.value)}
                   placeholder={t("transactions.optionalPlaceholder")}
+                  className="h-10 rounded-xl"
                 />
               </div>
               <Button
                 type="submit"
-                className="w-full"
+                className="w-full rounded-full"
                 disabled={savingEdit || Boolean(editCcGuard?.blocked)}
               >
                 {savingEdit
@@ -1218,10 +1379,11 @@ export default function TransactionsPage() {
         </DialogContent>
       </Dialog>
 
+      {/* Delete */}
       <Dialog
         open={deleteTarget != null}
-        onOpenChange={(open) => {
-          if (!open && !deleting) setDeleteTarget(null);
+        onOpenChange={(next) => {
+          if (!next && !deleting) setDeleteTarget(null);
         }}
       >
         <DialogContent showCloseButton={!deleting}>
@@ -1249,7 +1411,7 @@ export default function TransactionsPage() {
             <Button
               type="button"
               variant="outline"
-              className="touch-manipulation"
+              className="rounded-full"
               disabled={deleting}
               onClick={() => setDeleteTarget(null)}
             >
@@ -1258,7 +1420,7 @@ export default function TransactionsPage() {
             <Button
               type="button"
               variant="destructive"
-              className="touch-manipulation"
+              className="rounded-full"
               disabled={deleteTarget == null || deleting}
               onClick={() => {
                 void confirmDelete();

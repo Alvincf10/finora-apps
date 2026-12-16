@@ -8,6 +8,46 @@ import { getUserPaydayDay, periodFromDate } from "@/lib/financial/pay-cycle";
 import { sumCashAllocated } from "@/lib/financial/payday-leftover";
 import type { Period } from "@/lib/financial/phase2-types";
 
+type EnvelopeKind =
+  | "CC_STATEMENT"
+  | "DEBT"
+  | "FIXED"
+  | "CASH_BUFFER"
+  | "CC_SPEND_CAP"
+  | "LIVING"
+  | "GOALS"
+  | "OTHER";
+
+const WATERFALL_BUCKETS = [
+  { key: "debt_cc", kinds: ["DEBT", "CC_STATEMENT"] as const, label: "Hutang/CC" },
+  { key: "fixed", kinds: ["FIXED"] as const, label: "Fixed Cost" },
+  { key: "buffer", kinds: ["CASH_BUFFER"] as const, label: "Cash Buffer" },
+  {
+    key: "living",
+    kinds: ["LIVING", "CC_SPEND_CAP"] as const,
+    label: "Living & Fun",
+  },
+  { key: "goals", kinds: ["GOALS"] as const, label: "Goals" },
+  { key: "other", kinds: ["OTHER"] as const, label: "Lainnya" },
+] as const;
+
+function sumEnvelopeBuckets(
+  envelopes: Array<{ kind?: string; amount?: number }>
+) {
+  const byKind = new Map<string, number>();
+  for (const e of envelopes) {
+    const kind = e.kind ?? "OTHER";
+    byKind.set(kind, (byKind.get(kind) ?? 0) + (e.amount ?? 0));
+  }
+  return WATERFALL_BUCKETS.map((bucket) => {
+    const amount = bucket.kinds.reduce(
+      (sum, kind) => sum + (byKind.get(kind) ?? 0),
+      0
+    );
+    return { key: bucket.key, label: bucket.label, amount };
+  }).filter((b) => b.amount > 0);
+}
+
 /**
  * Financial Command Center composition (FR-07).
  * Read-mostly: action center may generate insights if none exist for the period.
@@ -30,9 +70,9 @@ export async function getCommandCenter(userId: string, period?: Period) {
       getCashFlowSeries(userId, 2),
       PaydayAllocation.findOne({
         userId,
-        status: "ACTIVE",
+        status: { $in: ["ACTIVE", "DRAFT"] },
       })
-        .sort({ cycleStart: -1 })
+        .sort({ status: 1, cycleStart: -1 })
         .lean(),
     ]);
 
@@ -63,6 +103,13 @@ export async function getCommandCenter(userId: string, period?: Period) {
       : null;
 
   const topActions = actions.actions.slice(0, 5);
+  const focusStep = roadmap.steps.find(
+    (s) => s.status === "FOCUS" || s.status === "UNKNOWN"
+  );
+  const envelopes = (allocation?.envelopes ?? []) as Array<{
+    kind?: EnvelopeKind | string;
+    amount?: number;
+  }>;
 
   return {
     period: resolvedPeriod,
@@ -73,13 +120,18 @@ export async function getCommandCenter(userId: string, period?: Period) {
       netCashFlow: health.netCashFlow.value,
       savingsRate: health.savingsRate.value,
       savingsRateAvailable: health.savingsRate.available,
+      totalAssets: health.totalAssets.value,
       liquidAssets: health.liquidAssets.value,
       netWorth: health.netWorth.value,
       totalLiabilities: health.totalLiabilities.value,
+      debtRatio: health.debtRatio.value,
+      debtRatioAvailable: health.debtRatio.available,
       emergencyCoverageMonths: health.emergencyCoverageMonths.value,
       quality: health.quality,
       rulesVersion: health.rulesVersion,
       cycleLabel: health.period.label,
+      cycleStart: health.period.start ?? null,
+      cycleEnd: health.period.end ?? null,
     },
     forecast: {
       horizonDays: forecast.horizonDays,
@@ -110,9 +162,12 @@ export async function getCommandCenter(userId: string, period?: Period) {
       progressPercent: roadmap.progressPercent,
       completedCount: roadmap.completedCount,
       applicableSteps: roadmap.applicableSteps,
-      focusTitle:
-        roadmap.steps.find((s) => s.status === "FOCUS" || s.status === "UNKNOWN")
-          ?.title ?? null,
+      totalSteps: roadmap.totalSteps,
+      focusTitle: focusStep?.title ?? null,
+      focusProgress: focusStep?.progress ?? null,
+      focusGapRemaining: focusStep?.provenance?.gapRemaining ?? null,
+      focusGapUnit: focusStep?.provenance?.gapUnit ?? null,
+      focusProgressMeta: focusStep?.progressMeta ?? null,
       starterGoalMissing: roadmap.starterGoalMissing,
       ruleVersion: roadmap.ruleVersion,
     },
@@ -128,6 +183,7 @@ export async function getCommandCenter(userId: string, period?: Period) {
             (allocation.startingCash ?? 0) -
             (allocated ?? 0),
           envelopeCount: allocation.envelopes?.length ?? 0,
+          buckets: sumEnvelopeBuckets(envelopes),
           cycleStart: allocation.cycleStart,
           cycleEnd: allocation.cycleEnd,
         }

@@ -25,6 +25,10 @@ import { cn } from "@/lib/utils";
 import { useI18n } from "@/components/i18n-provider";
 import { AiExplainer } from "@/components/ai-explainer";
 import { DashboardMobileHome } from "@/components/dashboard-mobile-home";
+import {
+  DashboardV2,
+  useDashboardGreetingName,
+} from "@/components/dashboard-v2";
 import { useApi } from "@/lib/use-api";
 
 const CashFlowBars = dynamic(
@@ -46,12 +50,17 @@ type CommandCenterBlock = {
     netCashFlow: number;
     savingsRate: number | null;
     savingsRateAvailable: boolean;
+    totalAssets?: number;
     liquidAssets: number;
     netWorth: number;
     totalLiabilities: number;
+    debtRatio?: number | null;
+    debtRatioAvailable?: boolean;
     emergencyCoverageMonths: number | null;
     quality: string[];
     cycleLabel?: string;
+    cycleStart?: string | null;
+    cycleEnd?: string | null;
   };
   forecast: {
     horizonDays: number;
@@ -75,14 +84,28 @@ type CommandCenterBlock = {
   roadmap: {
     currentStep: number | null;
     progressPercent: number;
+    completedCount?: number;
+    totalSteps?: number;
     focusTitle: string | null;
+    focusProgress?: number | null;
+    focusGapRemaining?: number | null;
+    focusGapUnit?: string | null;
+    focusProgressMeta?: {
+      current: number;
+      target: number;
+      unit: string;
+    } | null;
     starterGoalMissing: boolean;
   };
   payday: {
+    status?: string;
     allocated: number | null;
     remaining: number;
     envelopeCount: number;
     currency: Currency;
+    salary?: number;
+    buckets?: Array<{ key: string; label: string; amount: number }>;
+    cycleEnd?: string | Date;
   } | null;
   periodChange: {
     netDelta: number;
@@ -625,6 +648,7 @@ function SurvivalCard({
 
 export default function DashboardPage() {
   const { t, intlLocale } = useI18n();
+  const greetingName = useDashboardGreetingName();
   const [showDetails, setShowDetails] = useState(false);
 
   const {
@@ -721,15 +745,9 @@ export default function DashboardPage() {
     return da - db;
   });
   const debtRemaining = cycle?.debtRemaining ?? data.debtsDueThisMonth?.totalRemaining ?? 0;
-  const debtDue = cycle?.debtDue ?? data.debtsDueThisMonth?.totalDue ?? 0;
-  const debtPaid = cycle?.debtPaid ?? data.debtsDueThisMonth?.totalPaid ?? 0;
   const debtCurrency = cycle?.currency ?? data.debtsDueThisMonth?.currency ?? c;
   const goalsSaved = data.goalsSaved ?? 0;
   const goalsTarget = data.goalsTarget ?? 0;
-  const cycleExpense = cycleStats?.expense ?? cycle?.expenses ?? data.summary.expense;
-  const cycleNet = cycleStats?.net ?? data.summary.netCashFlow;
-  const cycleDebtRemaining =
-    cycleStats?.debtRemaining ?? debtRemaining;
 
   const cc = data.commandCenter;
   const cycleLabel =
@@ -783,342 +801,41 @@ export default function DashboardPage() {
         }}
       />
 
-      <div className="hidden md:block">
-        <h1 className="font-heading text-3xl font-semibold tracking-tight">
-          {t("dashboard.ccTitle")}
-        </h1>
-        <p className="text-sm text-muted-foreground sm:text-base">
-          {t("dashboard.ccPeriodHint", {
-            label: cycleLabel,
-          })}
-          {" · "}
-          {t("dashboard.ccLoop")}
-        </p>
-      </div>
-
       {cc ? (
-        <section className="hidden space-y-4 rounded-2xl border bg-gradient-to-br from-emerald-50/80 via-card to-sky-50/50 p-4 sm:p-6 md:block dark:from-emerald-950/40 dark:to-slate-950">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Kpi
-              label={t("dashboard.ccLiquidAssets")}
-              value={money(cc.health.liquidAssets, cc.health.currency)}
-              hint={
-                cc.health.savingsRateAvailable && cc.health.savingsRate != null
-                  ? t("dashboard.ccSavingsRate", {
-                      pct: String(cc.health.savingsRate),
-                    })
-                  : t("dashboard.ccSavingsRateNa")
-              }
-            />
-            <Kpi
-              label={t("dashboard.ccNetCashFlow")}
-              value={money(cc.health.netCashFlow, cc.health.currency)}
-              valueClassName={
-                cc.health.netCashFlow >= 0
-                  ? "text-emerald-800 dark:text-emerald-300"
-                  : "text-rose-700 dark:text-rose-400"
-              }
-              hint={t("dashboard.ccPeriodHint", {
-                label:
-                  cc.health.cycleLabel ??
-                  cycle?.cycle.label ??
-                  t("dashboard.subtitleFallback"),
-              })}
-            />
-            <Kpi
-              label={t("dashboard.ccForecast", {
-                days: String(cc.forecast.horizonDays),
-              })}
-              value={money(cc.forecast.endingBalance, cc.health.currency)}
-              hint={
-                cc.forecast.shortfallCount > 0
-                  ? t("dashboard.ccShortfallRisks", {
-                      count: String(cc.forecast.shortfallCount),
-                    })
-                  : t("dashboard.ccNoShortfall")
-              }
-              valueClassName={
-                cc.forecast.endingBalance < 0
-                  ? "text-rose-700 dark:text-rose-400"
-                  : undefined
-              }
-            />
-            <Kpi
-              label={t("dashboard.ccRoadmap")}
-              value={`${cc.roadmap.progressPercent}%`}
-              hint={
-                cc.roadmap.focusTitle
-                  ? t("dashboard.ccFocusHint", {
-                      title: cc.roadmap.focusTitle,
-                    })
-                  : t("dashboard.ccStepHint", {
-                      step: String(cc.roadmap.currentStep ?? "—"),
-                    })
-              }
-            />
-          </div>
-
-          {cc.periodChange ? (
-            <p className="text-xs text-muted-foreground">
-              {t("dashboard.ccPeriodChange", {
-                label: cc.periodChange.previousLabel,
-                net: money(cc.periodChange.netDelta, cc.periodChange.currency),
-                income: money(
-                  cc.periodChange.incomeDelta,
-                  cc.periodChange.currency
-                ),
-                expense: money(
-                  cc.periodChange.expenseDelta,
-                  cc.periodChange.currency
-                ),
-              })}
-            </p>
-          ) : null}
-
-          {cc.health.quality.length > 0 ? (
-            <p className="text-xs text-amber-800 dark:text-amber-200">
-              {t("dashboard.ccDataNotes", {
-                notes: cc.health.quality.join(", "),
-              })}
-            </p>
-          ) : null}
-
-          <div className="grid gap-4 lg:grid-cols-3">
-            <Card className="border-emerald-900/10 bg-background/70 lg:col-span-1">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">
-                  {t("dashboard.ccActionsTitle")}
-                </CardTitle>
-                <CardDescription>
-                  {t("dashboard.ccActionsCount", {
-                    total: String(cc.actions.counts.total),
-                  })}
-                  {cc.actions.counts.critical > 0
-                    ? t("dashboard.ccActionsCritical", {
-                        count: String(cc.actions.counts.critical),
-                      })
-                    : ""}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {cc.actions.top.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    {t("dashboard.ccActionsEmpty")}
-                  </p>
-                ) : (
-                  cc.actions.top.map((a) => (
-                    <Link
-                      key={`${a.source}-${a.id}`}
-                      href={a.href || "/alerts"}
-                      className="block rounded-lg border p-2.5 transition-colors hover:bg-muted/40"
-                    >
-                      <div className="mb-0.5 flex items-center gap-2">
-                        <Badge
-                          variant={
-                            a.priority === "CRITICAL" || a.priority === "HIGH"
-                              ? "destructive"
-                              : "secondary"
-                          }
-                        >
-                          {a.priority === "CRITICAL"
-                            ? t("dashboard.priorityCritical")
-                            : a.priority === "HIGH"
-                              ? t("dashboard.priorityHigh")
-                              : a.priority === "MEDIUM"
-                                ? t("dashboard.priorityMedium")
-                                : t("dashboard.priorityLow")}
-                        </Badge>
-                        <span className="text-sm font-medium">{a.title}</span>
-                      </div>
-                      <p className="line-clamp-2 text-xs text-muted-foreground">
-                        {a.message}
-                      </p>
-                    </Link>
-                  ))
-                )}
-                <Link
-                  href="/alerts"
-                  className={cn(
-                    buttonVariants({ variant: "outline", size: "sm" }),
-                    "w-full"
-                  )}
-                >
-                  {t("dashboard.ccOpenActionCenter")}
-                </Link>
-              </CardContent>
-            </Card>
-
-            <Card className="border-emerald-900/10 bg-background/70">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">
-                  {t("dashboard.ccRoadmapTitle")}
-                </CardTitle>
-                <CardDescription>
-                  {t("dashboard.ccRoadmapDesc")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                <p>
-                  {t("dashboard.ccLadderProgress", {
-                    pct: String(cc.roadmap.progressPercent),
-                  })}
-                </p>
-                {cc.roadmap.focusTitle ? (
-                  <p className="text-muted-foreground">
-                    {t("dashboard.ccFocusLabel", {
-                      title: cc.roadmap.focusTitle,
-                    })}
-                  </p>
-                ) : null}
-                {cc.forecast.nextShortfall ? (
-                  <p className="text-rose-700 dark:text-rose-300">
-                    {t("dashboard.ccCashRisk", {
-                      date: cc.forecast.nextShortfall.date,
-                      label: cc.forecast.nextShortfall.causingLabel,
-                    })}
-                  </p>
-                ) : (
-                  <p className="text-muted-foreground">
-                    {t("dashboard.ccForecastClear")}
-                  </p>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href="/insights"
-                    className={cn(buttonVariants({ size: "sm" }))}
-                  >
-                    {t("dashboard.ccOpenRoadmap")}
-                  </Link>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-emerald-900/10 bg-background/70">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">
-                  {t("dashboard.ccExecutionTitle")}
-                </CardTitle>
-                <CardDescription>
-                  {t("dashboard.ccExecutionDesc")}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3 text-sm">
-                {cc.payday ? (
-                  <>
-                    <p>
-                      {t("dashboard.ccAllocated", {
-                        amount: money(
-                          cc.payday.allocated ?? 0,
-                          cc.payday.currency
-                        ),
-                      })}
-                    </p>
-                    <p>
-                      {t("dashboard.ccRemainingEnvelopes", {
-                        amount: money(cc.payday.remaining, cc.payday.currency),
-                        count: String(cc.payday.envelopeCount),
-                      })}
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-muted-foreground">
-                    {t("dashboard.ccNoPayday")}
-                  </p>
-                )}
-                <Link
-                  href="/payday"
-                  className={cn(
-                    buttonVariants({ variant: "outline", size: "sm" }),
-                    "w-full"
-                  )}
-                >
-                  {t("dashboard.ccOpenPayday")}
-                </Link>
-              </CardContent>
-            </Card>
-          </div>
-        </section>
+        <div className="hidden md:block">
+          <DashboardV2
+            userName={greetingName}
+            cycleLabel={cycleLabel}
+            money={money}
+            locale={intlLocale}
+            cc={{
+              health: cc.health,
+              forecast: cc.forecast,
+              actions: cc.actions,
+              roadmap: cc.roadmap,
+              payday: cc.payday
+                ? {
+                    status: cc.payday.status ?? "ACTIVE",
+                    currency: cc.payday.currency,
+                    salary: cc.payday.salary ?? 0,
+                    allocated: cc.payday.allocated,
+                    remaining: cc.payday.remaining,
+                    envelopeCount: cc.payday.envelopeCount,
+                    buckets: cc.payday.buckets,
+                    cycleEnd: cc.payday.cycleEnd,
+                  }
+                : null,
+              periodChange: cc.periodChange,
+            }}
+            cashFlow={data.cashFlow ?? []}
+            breakdown={data.breakdown ?? []}
+            recentTransactions={data.recentTransactions ?? []}
+            upcomingDebts={debtItemsSorted}
+            upcomingFixed={cycle?.fixedCostItems ?? []}
+          />
+        </div>
       ) : null}
 
-      {/* Survival runway hidden for now — restore: data.survival ? <SurvivalCard survival={data.survival} /> : null */}
-      {/* Pay-cycle buffer card hidden — data.payCycleBuffer still used for KPIs / debts */}
-
-      {(() => {
-        const pockets = data.cashPockets;
-        const pocketCurrency = pockets?.currency ?? debtCurrency;
-        const spendable =
-          pockets?.spendable ?? data.summary.totalAssets;
-        const fixedReserve = pockets?.fixedReserve ?? 0;
-        const ccAvailable = pockets?.ccAvailable ?? 0;
-        const ccOutstanding = pockets?.ccOutstanding ?? 0;
-        return (
-          <div className="hidden gap-4 sm:grid-cols-3 md:grid">
-            <Kpi
-              label={t("dashboard.pocketSpendable")}
-              value={money(spendable, pocketCurrency)}
-              valueClassName="text-emerald-800 dark:text-emerald-300"
-              hint={t("dashboard.pocketSpendableHint")}
-            />
-            <Kpi
-              label={t("dashboard.pocketFixedReserve")}
-              value={money(fixedReserve, pocketCurrency)}
-              valueClassName="text-violet-800 dark:text-violet-300"
-              hint={t("dashboard.pocketFixedReserveHint")}
-            />
-            <Kpi
-              label={t("dashboard.pocketCcDebit")}
-              value={
-                pockets && pockets.ccLimit > 0
-                  ? money(ccAvailable, pocketCurrency)
-                  : t("dashboard.pocketCcDebitEmpty")
-              }
-              valueClassName="text-sky-800 dark:text-sky-300"
-              hint={
-                pockets && pockets.ccLimit > 0
-                  ? t("dashboard.pocketCcDebitHint", {
-                      outstanding: money(ccOutstanding, pocketCurrency),
-                    })
-                  : undefined
-              }
-            />
-          </div>
-        );
-      })()}
-
-      <div className="hidden gap-4 sm:grid-cols-2 md:grid xl:grid-cols-3">
-        <Kpi
-          label={t("dashboard.cycleExpensesKpi")}
-          value={money(cycleExpense, debtCurrency)}
-          valueClassName="text-rose-700 dark:text-rose-400"
-          hint={
-            cycleStats?.label
-              ? t("dashboard.cyclePeriodHint", { label: cycleStats.label })
-              : cycle?.cycle.label
-          }
-        />
-        <Kpi
-          label={t("dashboard.debtDueThisCycle")}
-          value={money(cycleDebtRemaining, debtCurrency)}
-          valueClassName="text-amber-700 dark:text-amber-400"
-          hintClassName="text-amber-700/70 dark:text-amber-400/70"
-          hint={t("dashboard.debtDueHint", {
-            due: money(debtDue, debtCurrency),
-            paid: money(debtPaid, debtCurrency),
-          })}
-        />
-        <Kpi
-          label={t("dashboard.cycleNetKpi")}
-          value={money(cycleNet, debtCurrency)}
-          valueClassName={
-            cycleNet >= 0
-              ? "text-emerald-800 dark:text-emerald-300"
-              : "text-rose-700 dark:text-rose-400"
-          }
-          hint={t("dashboard.cycleNetHint", {
-            income: money(cycleStats?.income ?? data.summary.income, debtCurrency),
-          })}
-        />
-      </div>
 
       <div className="md:hidden">
         <Button
@@ -1134,7 +851,7 @@ export default function DashboardPage() {
       </div>
 
       {showDetails ? (
-      <div className="space-y-8">
+      <div className="space-y-8 md:hidden">
       {extrasLoading && !extras ? (
         <p className="text-sm text-muted-foreground">
           {t("dashboard.detailsLoading")}

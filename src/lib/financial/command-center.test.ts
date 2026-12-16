@@ -57,13 +57,19 @@ describe("getCommandCenter", () => {
       expense: { value: 6_000_000 },
       netCashFlow: { value: 4_000_000 },
       savingsRate: { value: 40, available: true },
+      totalAssets: { value: 8_000_000 },
       liquidAssets: { value: 5_000_000 },
       netWorth: { value: 3_000_000 },
       totalLiabilities: { value: 2_000_000 },
+      debtRatio: { value: 19, available: true },
       emergencyCoverageMonths: { value: 2 },
       quality: [],
       rulesVersion: "phase1-fr01-1",
-      period: { label: "cycle" },
+      period: {
+        label: "cycle",
+        start: "2026-11-01",
+        end: "2026-11-30",
+      },
     } as never);
     vi.mocked(getHorizonCashFlowForecast).mockResolvedValue({
       horizonDays: 30,

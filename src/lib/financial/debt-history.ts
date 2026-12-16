@@ -82,3 +82,68 @@ export function sumDebtHistoryMonthTotals<T extends DebtHistoryAmountable>(
     total,
   }));
 }
+
+export type PaymentAmountable = {
+  amount: number;
+  currency: string;
+};
+
+/** Sum payment amounts in a group, split by currency. */
+export function sumPaymentHistoryMonthTotals<T extends PaymentAmountable>(
+  items: T[]
+): Array<{ currency: string; total: number }> {
+  const byCurrency = new Map<string, number>();
+  for (const item of items) {
+    const currency = item.currency || "IDR";
+    byCurrency.set(
+      currency,
+      (byCurrency.get(currency) ?? 0) + (item.amount ?? 0)
+    );
+  }
+  return [...byCurrency.entries()].map(([currency, total]) => ({
+    currency,
+    total,
+  }));
+}
+
+export type MonthlyPaymentPoint = {
+  key: string;
+  label: string;
+  amount: number;
+};
+
+/**
+ * Last `monthCount` calendar months (oldest → newest) of payment totals
+ * for a single reporting currency. Empty months included as 0.
+ */
+export function buildPaymentMonthlySeries(
+  payments: Array<{ date: string; amount: number; currency: string }>,
+  currency: string,
+  monthCount = 6,
+  now = new Date(),
+  locale = "id-ID"
+): MonthlyPaymentPoint[] {
+  const points: MonthlyPaymentPoint[] = [];
+  const y = now.getFullYear();
+  const m = now.getMonth(); // 0-indexed
+
+  for (let i = monthCount - 1; i >= 0; i--) {
+    const d = new Date(y, m - i, 1);
+    const key = monthKey(d);
+    points.push({
+      key,
+      label: d.toLocaleDateString(locale, { month: "short" }),
+      amount: 0,
+    });
+  }
+
+  const index = new Map(points.map((p, i) => [p.key, i]));
+  for (const p of payments) {
+    if (p.currency !== currency) continue;
+    const key = monthKey(new Date(p.date));
+    const idx = index.get(key);
+    if (idx == null) continue;
+    points[idx].amount += p.amount;
+  }
+  return points;
+}

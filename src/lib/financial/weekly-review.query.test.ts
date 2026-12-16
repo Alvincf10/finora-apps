@@ -18,6 +18,14 @@ describe("parseWeeklyReportQuery", () => {
     expect(parseWeeklyReportQuery("makan 50k")).toBe(false);
     expect(parseWeeklyReportQuery("")).toBe(false);
   });
+
+  it("rejects multi-line bot bodies that mention report minggu", () => {
+    expect(
+      parseWeeklyReportQuery(
+        "Report minggu 03/11–09/11/2026\nPengeluaran: Rp 2.000.000"
+      )
+    ).toBe(false);
+  });
 });
 
 describe("weekly report cron / week bounds", () => {

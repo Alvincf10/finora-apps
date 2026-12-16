@@ -3,7 +3,10 @@ import { Category } from "@/models/Category";
 import { Transaction } from "@/models/Transaction";
 import { Account } from "@/models/Account";
 import { User } from "@/models/User";
-import { getWeekBounds } from "@/lib/financial/weekly-review";
+import {
+  getWeekBounds,
+  jakartaParts,
+} from "@/lib/financial/weekly-review";
 import { percent } from "@/lib/money";
 import { resolveReportingCurrency } from "@/lib/financial/metrics/compute-summary";
 import type { Currency } from "@/types";
@@ -29,6 +32,42 @@ export type WeeklyBudgetRow = {
   warnBudget: boolean;
 };
 
+export type WeeklyDailySpend = {
+  /** ISO date YYYY-MM-DD (Jakarta calendar day) */
+  date: string;
+  /** Short weekday label, e.g. Sen / Mon */
+  label: string;
+  amount: number;
+};
+
+const DAY_LABELS_ID = ["Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min"] as const;
+
+/** Aggregate EXPENSE amounts into Mon–Sun buckets for a week starting at `weekStart`. */
+export function aggregateWeeklyDailySpend(
+  expenses: Array<{ date: Date; amount: number }>,
+  weekStart: Date
+): WeeklyDailySpend[] {
+  const amounts = Array.from({ length: 7 }, () => 0);
+  const startMs = weekStart.getTime();
+  const dayMs = 24 * 60 * 60 * 1000;
+  for (const tx of expenses) {
+    const dayIndex = Math.floor((tx.date.getTime() - startMs) / dayMs);
+    if (dayIndex >= 0 && dayIndex < 7) {
+      amounts[dayIndex] += tx.amount;
+    }
+  }
+
+  return amounts.map((amount, i) => {
+    const day = new Date(startMs + i * dayMs);
+    const p = jakartaParts(day);
+    return {
+      date: `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`,
+      label: DAY_LABELS_ID[i],
+      amount,
+    };
+  });
+}
+
 export async function getWeeklyBudgetOverview(
   userId: string,
   weekOffset = 0,
@@ -40,6 +79,13 @@ export async function getWeeklyBudgetOverview(
   start: string;
   end: string;
   offset: number;
+  currency: Currency;
+  dailySpend: WeeklyDailySpend[];
+  totals: {
+    budget: number;
+    spent: number;
+    remaining: number;
+  };
 }> {
   const week = getWeekBounds(weekOffset, now);
   const weekKey = weekKeyFromBounds(week);
@@ -62,7 +108,7 @@ export async function getWeeklyBudgetOverview(
     currency,
     date: { $gte: week.start, $lte: week.end },
   })
-    .select("categoryId amount")
+    .select("categoryId amount date")
     .lean();
 
   const spentByCategory = new Map<string, number>();
@@ -97,6 +143,20 @@ export async function getWeeklyBudgetOverview(
 
   items.sort((a, b) => a.categoryName.localeCompare(b.categoryName));
 
+  const totals = {
+    budget: items.reduce((s, r) => s + r.budgetAmount, 0),
+    spent: items.reduce((s, r) => s + r.actualAmount, 0),
+    remaining: items.reduce((s, r) => s + r.remainingAmount, 0),
+  };
+
+  const dailySpend = aggregateWeeklyDailySpend(
+    expenses.map((tx) => ({
+      date: tx.date as Date,
+      amount: tx.amount as number,
+    })),
+    week.start
+  );
+
   return {
     items,
     weekKey,
@@ -104,6 +164,9 @@ export async function getWeeklyBudgetOverview(
     start: week.start.toISOString(),
     end: week.end.toISOString(),
     offset: weekOffset,
+    currency,
+    dailySpend,
+    totals,
   };
 }
 

@@ -1,335 +1,265 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTheme } from "next-themes";
 import { useSession } from "next-auth/react";
+import { useTheme } from "next-themes";
 import { toast } from "sonner";
+import {
+  Bot,
+  CalendarDays,
+  CreditCard,
+  FolderTree,
+  Languages,
+  MessageCircle,
+  Palette,
+  Scale,
+  UserRound,
+  Wallet,
+} from "lucide-react";
 import { api } from "@/lib/client-api";
-import { fromMinorUnits, toMinorUnits } from "@/lib/money";
+import { formatMoney, fromMinorUnits } from "@/lib/money";
 import type { Currency } from "@/types";
 import {
   DECISION_PREFERENCE_LABELS,
-  DECISION_PREFERENCES,
+  type DecisionPreference,
 } from "@/lib/ai/decision-preferences";
 import { useI18n } from "@/components/i18n-provider";
-import { LanguageSwitcher } from "@/components/language-switcher";
-import { SettingsCategories } from "@/components/settings-categories";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { CurrencyAmountInput } from "@/components/currency-amount-input";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-
-type DecisionPreference =
-  | "UNSET"
-  | "LIQUIDITY"
-  | "DEBT_PAYOFF"
-  | "MAXIMIZE_SAVINGS"
-  | "SPENDING_STABILITY"
-  | "ROADMAP_FOCUS";
+import { SettingsHubCard } from "@/components/settings/settings-shell";
 
 type Settings = {
   paydayDay: number;
   monthlySalary: number;
   baseCurrency: Currency;
-  timezone: string;
   name: string;
   email: string;
   decisionPreference?: DecisionPreference;
   aiAssistEnabled?: boolean;
 };
 
-export default function SettingsPage() {
-  const { data } = useSession();
-  const { theme, setTheme } = useTheme();
+type Account = { _id: string; isActive?: boolean };
+type Category = { _id: string };
+
+export default function SettingsHubPage() {
+  const { data: session } = useSession();
+  const { theme } = useTheme();
   const { t, intlLocale, locale } = useI18n();
-  const [mounted, setMounted] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [paydayDay, setPaydayDay] = useState(25);
-  const [salaryMajor, setSalaryMajor] = useState(0);
-  const [decisionPreference, setDecisionPreference] =
-    useState<DecisionPreference>("UNSET");
-  const [aiAssistEnabled, setAiAssistEnabled] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [savingPref, setSavingPref] = useState(false);
-  const [savingAi, setSavingAi] = useState(false);
+  const [categoryCount, setCategoryCount] = useState<number | null>(null);
+  const [accountCount, setAccountCount] = useState<number | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  const activeTheme = mounted ? theme : undefined;
-
-  useEffect(() => {
-    api<Settings>("/api/settings")
-      .then((s) => {
+    void (async () => {
+      try {
+        const [s, cats, accounts] = await Promise.all([
+          api<Settings>("/api/settings"),
+          api<Category[]>("/api/categories"),
+          api<Account[]>("/api/accounts"),
+        ]);
         setSettings(s);
-        setPaydayDay(s.paydayDay ?? 25);
-        setSalaryMajor(
-          fromMinorUnits(s.monthlySalary ?? 0, s.baseCurrency ?? "IDR")
-        );
-        setDecisionPreference(s.decisionPreference ?? "UNSET");
-        setAiAssistEnabled(Boolean(s.aiAssistEnabled));
-      })
-      .catch((e) => toast.error(e.message));
-  }, []);
-
-  async function saveAiAssist(next: boolean) {
-    setAiAssistEnabled(next);
-    setSavingAi(true);
-    try {
-      const updated = await api<Settings>("/api/settings", {
-        method: "PATCH",
-        body: JSON.stringify({ aiAssistEnabled: next }),
-      });
-      setSettings(updated);
-      setAiAssistEnabled(Boolean(updated.aiAssistEnabled));
-      toast.success(
-        updated.aiAssistEnabled
-          ? t("settings.aiAssistEnabledToast")
-          : t("settings.aiAssistDisabledToast")
-      );
-    } catch (error) {
-      setAiAssistEnabled(!next);
-      toast.error(error instanceof Error ? error.message : t("common.failed"));
-    } finally {
-      setSavingAi(false);
-    }
-  }
-
-  async function saveDecisionPreference(next: DecisionPreference) {
-    setDecisionPreference(next);
-    setSavingPref(true);
-    try {
-      const updated = await api<Settings>("/api/settings", {
-        method: "PATCH",
-        body: JSON.stringify({ decisionPreference: next }),
-      });
-      setSettings(updated);
-      setDecisionPreference(updated.decisionPreference ?? next);
-      toast.success(t("decisionAdvisor.preferenceSaved"));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("common.failed"));
-    } finally {
-      setSavingPref(false);
-    }
-  }
-
-  async function savePayCycle(e: React.FormEvent) {
-    e.preventDefault();
-    if (!settings) return;
-    if (!salaryMajor || salaryMajor <= 0) {
-      toast.error(t("settings.salaryRequired"));
-      return;
-    }
-    setSaving(true);
-    try {
-      const monthlySalary = toMinorUnits(salaryMajor, settings.baseCurrency);
-      const updated = await api<Settings>("/api/settings", {
-        method: "PATCH",
-        body: JSON.stringify({
-          paydayDay,
-          monthlySalary,
-        }),
-      });
-      if ((updated.monthlySalary ?? 0) <= 0) {
-        toast.error(t("settings.salarySaveFailed"));
-        return;
+        setCategoryCount(cats.length);
+        setAccountCount(accounts.filter((a) => a.isActive !== false).length);
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : t("common.failed"));
       }
-      setSettings(updated);
-      setSalaryMajor(
-        fromMinorUnits(updated.monthlySalary, updated.baseCurrency)
-      );
-      setPaydayDay(updated.paydayDay);
-      toast.success(
-        t("settings.savedPayCycle", {
-          salary: updated.monthlySalary.toLocaleString(intlLocale),
-          day: updated.paydayDay,
-        })
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("common.failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
+    })();
+  }, [t]);
 
   const currency = settings?.baseCurrency ?? "IDR";
+  const salaryLabel =
+    settings && settings.monthlySalary > 0
+      ? formatMoney(settings.monthlySalary, currency, intlLocale)
+      : t("settings.hubSalaryUnset");
+  const pref = settings?.decisionPreference ?? "UNSET";
+  const prefLabel =
+    DECISION_PREFERENCE_LABELS[pref]?.[locale === "en" ? "en" : "id"] ?? pref;
+  const themeLabel =
+    theme === "light"
+      ? t("settings.themeLight")
+      : theme === "dark"
+        ? t("settings.themeDark")
+        : t("settings.themeSystem");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
       <div>
-        <h1 className="font-heading text-3xl font-semibold">
+        <h1 className="font-heading text-3xl font-semibold tracking-tight md:text-4xl">
           {t("settings.title")}
         </h1>
-        <p className="text-muted-foreground">{t("settings.subtitle")}</p>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          {t("settings.hubSubtitle")}
+        </p>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.profile")}</CardTitle>
-          <CardDescription>{t("settings.profileDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <p>
-            <span className="text-muted-foreground">{t("common.name")}: </span>
-            {data?.user?.name ?? settings?.name}
-          </p>
-          <p>
-            <span className="text-muted-foreground">{t("common.email")}: </span>
-            {data?.user?.email ?? settings?.email}
-          </p>
-          <p>
-            <span className="text-muted-foreground">
-              {t("settings.baseCurrency")}:{" "}
-            </span>
-            {data?.user?.baseCurrency ?? settings?.baseCurrency}
-          </p>
-        </CardContent>
-      </Card>
+      <section className="finora-surface overflow-hidden border-primary/30 bg-gradient-to-br from-primary/20 via-[#111C18] to-[#0B1411] p-5 sm:p-6">
+        <p className="text-xs font-medium uppercase tracking-wide text-primary">
+          FINORA
+        </p>
+        <h2 className="mt-1 font-heading text-xl font-semibold md:text-2xl">
+          {t("settings.hubBannerTitle")}
+        </h2>
+        <p className="mt-1 max-w-xl text-sm text-muted-foreground">
+          {t("settings.hubBannerDesc")}
+        </p>
+        <p className="mt-3 text-sm">
+          {session?.user?.name ?? settings?.name ?? "—"}
+          <span className="text-muted-foreground">
+            {" · "}
+            {session?.user?.email ?? settings?.email ?? "—"}
+          </span>
+        </p>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.language")}</CardTitle>
-          <CardDescription>{t("settings.languageDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <LanguageSwitcher />
-        </CardContent>
-      </Card>
+      <section className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.groupAccount")}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SettingsHubCard
+            href="/settings/profile"
+            icon={UserRound}
+            title={t("settings.profile")}
+            description={t("settings.profileDesc")}
+            summary={session?.user?.name ?? settings?.name}
+          />
+        </div>
+      </section>
 
-      <SettingsCategories />
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.payCycle")}</CardTitle>
-          <CardDescription>{t("settings.payCycleDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form className="space-y-4" onSubmit={savePayCycle}>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="paydayDay">{t("settings.payday")}</Label>
-                <Input
-                  id="paydayDay"
-                  type="number"
-                  min={1}
-                  max={28}
-                  value={paydayDay}
-                  onChange={(e) => setPaydayDay(Number(e.target.value))}
-                  required
-                />
-                <p className="text-xs text-muted-foreground">
-                  {t("settings.paydayHint")}
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label>{t("settings.monthlySalary")}</Label>
-                <CurrencyAmountInput
-                  currency={currency}
-                  value={salaryMajor}
-                  onValueChange={setSalaryMajor}
-                  allowEmpty
-                  placeholder={t("settings.salaryPlaceholder")}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {salaryMajor > 0
-                    ? t("settings.salaryReady", {
-                        amount: salaryMajor.toLocaleString(intlLocale),
-                      })
-                    : t("settings.salaryHint")}
-                </p>
-              </div>
-            </div>
-            <Button type="submit" disabled={saving || !settings}>
-              {saving ? t("common.saving") : t("settings.savePayCycle")}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.aiAssist")}</CardTitle>
-          <CardDescription>{t("settings.aiAssistDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm">
-            <input
-              type="checkbox"
-              className="mt-1 size-4 accent-emerald-700"
-              checked={aiAssistEnabled}
-              disabled={savingAi || !settings}
-              onChange={(e) => void saveAiAssist(e.target.checked)}
-            />
-            <span>{t("settings.aiAssistEnable")}</span>
-          </label>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("decisionAdvisor.preferenceLabel")}</CardTitle>
-          <CardDescription>
-            {t("decisionAdvisor.preferenceHint")}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <Label htmlFor="settings-decision-pref">
-            {t("decisionAdvisor.title")}
-          </Label>
-          <select
-            id="settings-decision-pref"
-            className="flex h-9 w-full max-w-md rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:opacity-50"
-            value={decisionPreference}
-            disabled={savingPref || !settings}
-            onChange={(e) =>
-              void saveDecisionPreference(
-                e.target.value as DecisionPreference
-              )
+      <section className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.groupFinancial")}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SettingsHubCard
+            href="/settings/categories"
+            icon={FolderTree}
+            title={t("settings.categories")}
+            description={t("settings.categoriesDesc")}
+            summary={
+              categoryCount == null
+                ? "…"
+                : t("settings.hubCategoryCount", { count: categoryCount })
             }
-          >
-            {DECISION_PREFERENCES.map((code) => (
-              <option key={code} value={code}>
-                {DECISION_PREFERENCE_LABELS[code][locale === "en" ? "en" : "id"]}
-              </option>
-            ))}
-          </select>
-        </CardContent>
-      </Card>
+          />
+          <SettingsHubCard
+            href="/accounts"
+            icon={Wallet}
+            title={t("nav.accounts")}
+            description={t("settings.hubAccountsDesc")}
+            summary={
+              accountCount == null
+                ? "…"
+                : t("settings.hubAccountCount", { count: accountCount })
+            }
+          />
+          <SettingsHubCard
+            href="/settings/profile"
+            icon={CreditCard}
+            title={t("settings.baseCurrency")}
+            description={t("settings.hubCurrencyDesc")}
+            summary={t("settings.hubCurrencySummary", { currency })}
+          />
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>{t("settings.theme")}</CardTitle>
-          <CardDescription>{t("settings.themeDesc")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-2">
-          <Button
-            variant={activeTheme === "light" ? "default" : "outline"}
-            onClick={() => setTheme("light")}
-          >
-            {t("settings.themeLight")}
-          </Button>
-          <Button
-            variant={activeTheme === "dark" ? "default" : "outline"}
-            onClick={() => setTheme("dark")}
-          >
-            {t("settings.themeDark")}
-          </Button>
-          <Button
-            variant={activeTheme === "system" ? "default" : "outline"}
-            onClick={() => setTheme("system")}
-          >
-            {t("settings.themeSystem")}
-          </Button>
-        </CardContent>
-      </Card>
+      <section className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.groupPlanning")}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SettingsHubCard
+            href="/settings/pay-period"
+            icon={CalendarDays}
+            title={t("settings.payPeriodTitle")}
+            description={t("settings.payPeriodDesc")}
+            summary={
+              settings
+                ? t("settings.hubPaydaySummary", { day: settings.paydayDay })
+                : "…"
+            }
+          />
+          <SettingsHubCard
+            href="/settings/salary"
+            icon={Wallet}
+            title={t("settings.monthlySalary")}
+            description={t("settings.salaryPageDesc")}
+            summary={salaryLabel}
+          />
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.groupAi")}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SettingsHubCard
+            href="/settings/ai"
+            icon={Bot}
+            title={t("settings.aiAssist")}
+            description={t("settings.aiAssistDesc")}
+            summary={
+              settings?.aiAssistEnabled
+                ? t("settings.hubAiOn")
+                : t("settings.hubAiOff")
+            }
+            badge={
+              settings?.aiAssistEnabled
+                ? t("settings.hubAiOn")
+                : undefined
+            }
+          />
+          <SettingsHubCard
+            href="/settings/decision-priority"
+            icon={Scale}
+            title={t("decisionAdvisor.preferenceLabel")}
+            description={t("decisionAdvisor.preferenceHint")}
+            summary={prefLabel}
+          />
+          <SettingsHubCard
+            href="/whatsapp"
+            icon={MessageCircle}
+            title={t("nav.whatsapp")}
+            description={t("settings.hubWhatsappDesc")}
+          />
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.groupApp")}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SettingsHubCard
+            href="/settings/appearance"
+            icon={Palette}
+            title={t("settings.theme")}
+            description={t("settings.themeDesc")}
+            summary={themeLabel}
+          />
+          <SettingsHubCard
+            href="/settings/language"
+            icon={Languages}
+            title={t("settings.language")}
+            description={t("settings.languageDesc")}
+            summary={locale === "en" ? "English" : "Bahasa Indonesia"}
+          />
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("settings.groupAbout")}
+        </h3>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <SettingsHubCard
+            href="/settings/about"
+            icon={Scale}
+            title={t("settings.aboutTitle")}
+            description={t("settings.aboutDesc")}
+            summary="v0.1.0"
+          />
+        </div>
+      </section>
     </div>
   );
 }
