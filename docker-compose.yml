@@ -1,0 +1,18 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: finora-mongo
+    restart: unless-stopped
+    # Bind localhost only — never expose 27017/27018 publicly
+    command: ["mongod", "--bind_ip_all", "--auth"]
+    ports:
+      - "127.0.0.1:27018:27017"
+    volumes:
+      - finora_mongo_data:/data/db
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME:-finora}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: finora
+
+volumes:
+  finora_mongo_data:

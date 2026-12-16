@@ -17,8 +17,8 @@ describe("getWaPrefix", () => {
     else process.env.WA_PREFIX = saved;
   });
 
-  it('defaults to "finora" when unset', () => {
-    expect(getWaPrefix()).toBe("finora");
+  it("defaults to empty (natural mode) when unset", () => {
+    expect(getWaPrefix()).toBe("");
   });
 
   it("normalizes env value", () => {

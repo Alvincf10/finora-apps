@@ -1,11 +1,11 @@
 /**
- * Shared-number mode (e.g. with OpenClaw): only handle messages that start
- * with the Finora prefix. Set WA_PREFIX="" to disable (Finora-only number).
- *
- * Default prefix: "finora" → "finora makan 50rb", "finora total pengeluaran"
+ * Optional prefix for shared-number mode with OpenClaw.
+ * Default: empty — natural messages like "beli makan 15k" are handled when
+ * they parse as money/query; non-money is silently ignored (OpenClaw answers).
+ * Set WA_PREFIX=finora to require an explicit prefix again.
  */
 export function getWaPrefix(): string {
-  if (process.env.WA_PREFIX === undefined) return "finora";
+  if (process.env.WA_PREFIX === undefined) return "";
   return process.env.WA_PREFIX.trim().toLowerCase();
 }
 

@@ -14,6 +14,20 @@ export const authConfig = {
         return Response.redirect(new URL("/login", request.nextUrl));
       }
 
+      // ORION service-to-service: let API routes through; requireUser() validates key+user.
+      const expectedOrionKey = (process.env.ORION_SERVICE_KEY ?? "").trim();
+      const orionKey =
+        request.headers.get("x-orion-service-key")?.trim() ||
+        request.headers
+          .get("authorization")
+          ?.replace(/^Bearer\s+/i, "")
+          .trim() ||
+        "";
+      const isOrionService =
+        Boolean(expectedOrionKey) &&
+        Boolean(orionKey) &&
+        orionKey === expectedOrionKey;
+
       const isAuthPage = pathname.startsWith("/login");
       // Auth.js handlers + closed register endpoint stay public.
       const isPublicApi =
@@ -44,6 +58,10 @@ export const authConfig = {
         if (isLoggedIn) {
           return Response.redirect(new URL("/dashboard", request.nextUrl));
         }
+        return true;
+      }
+
+      if (isProtectedApi && isOrionService) {
         return true;
       }
 

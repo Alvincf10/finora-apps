@@ -206,9 +206,19 @@ function resolveExpenseCategory(haystack: string): string {
 const AMOUNT_TOKEN_RE =
   /(\d+(?:[.,]\d+)?\s*(?:jt|juta|rb|ribu|k)|\d{1,3}(?:[.\s]\d{3})+|\d+(?:[.,]\d+)?)/gi;
 
+function hasMoneyCue(raw: string): boolean {
+  return (
+    /(?:jt|juta|rb|ribu|k)$/i.test(raw) ||
+    /\d{1,3}(?:[.\s]\d{3})+/.test(raw)
+  );
+}
+
 /**
  * Locate amount: prefer trailing token (legacy), else first clear money token
  * with suffix / thousand separators (allows `belanja 115rb beli baju`).
+ *
+ * Bare trailing digits without a money cue are only accepted when they look
+ * like real IDR (>= 1000) — blocks `WO 08` / `meeting 1` false positives.
  */
 function locateAmount(body: string): { raw: string; index: number } | null {
   const endMatch = body.match(
@@ -216,7 +226,8 @@ function locateAmount(body: string): { raw: string; index: number } | null {
   );
   if (endMatch && endMatch.index !== undefined) {
     const raw = endMatch[0].trim();
-    if (parseIdrAmount(raw) !== null) {
+    const amount = parseIdrAmount(raw);
+    if (amount !== null && (hasMoneyCue(raw) || amount >= 1000)) {
       return { raw, index: endMatch.index };
     }
   }
@@ -226,14 +237,27 @@ function locateAmount(body: string): { raw: string; index: number } | null {
   while ((m = AMOUNT_TOKEN_RE.exec(body)) !== null) {
     const raw = m[0].trim();
     // Mid-message bare integers are ambiguous (`beli 2 baju`) — require money cue
-    const hasMoneyCue =
-      /(?:jt|juta|rb|ribu|k)$/i.test(raw) ||
-      /\d{1,3}(?:[.\s]\d{3})+/.test(raw);
-    if (!hasMoneyCue) continue;
+    if (!hasMoneyCue(raw)) continue;
     if (parseIdrAmount(raw) === null) continue;
     return { raw, index: m.index };
   }
   return null;
+}
+
+/** Calendar / schedule chat should fall through to ORION VIRA, not Finora. */
+export function looksLikeCalendarIntent(text: string): boolean {
+  const lower = text.toLowerCase();
+  const calendarCue =
+    /\b(cal+end[ae]r|kalender|jadwal(?:kan)?|meeting|rapat|agenda|reminder|ingatkan)\b/.test(
+      lower
+    );
+  const setCue =
+    /\b(set|buat|create|jadwalkan|schedule|tambah|add|ingat(?:kan)?)\b/.test(
+      lower
+    );
+  if (calendarCue && setCue) return true;
+  if (/^(set|buat|create)\s+cal+end[ae]r\b/.test(lower)) return true;
+  return false;
 }
 
 /**
@@ -250,6 +274,7 @@ function locateAmount(body: string): { raw: string; index: number } | null {
 export function parseMoneyMessage(text: string): ParsedMoneyIntent | null {
   const cleaned = text.trim().replace(/\s+/g, " ");
   if (!cleaned || cleaned.length > 500) return null;
+  if (looksLikeCalendarIntent(cleaned)) return null;
 
   // Explicit type prefix
   let forcedType: "INCOME" | "EXPENSE" | null = null;

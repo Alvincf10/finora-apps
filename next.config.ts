@@ -9,6 +9,10 @@ const securityHeaders = [
     value: "camera=(), microphone=(), geolocation=(), payment=()",
   },
   {
+    key: "Strict-Transport-Security",
+    value: "max-age=31536000; includeSubDomains",
+  },
+  {
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
@@ -27,6 +31,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   // Allow phone / LAN testing of `next dev` (Add to Home Screen needs the host)
   allowedDevOrigins: ["127.0.0.1", "localhost", "*.local"],
   experimental: {

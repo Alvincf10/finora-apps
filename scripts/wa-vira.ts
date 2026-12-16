@@ -23,6 +23,7 @@ import {
   createRecentMessageStore,
   type RecentMessageStore,
 } from "../src/lib/whatsapp/recent-message-store";
+import { isWaSocketReadyToSend } from "../src/lib/whatsapp/socket-ready";
 
 loadEnv({ path: ".env.local" });
 loadEnv();
@@ -170,6 +171,7 @@ async function loadAppModules() {
   );
   const enqueueMod = await import("../src/lib/whatsapp/outbound");
   const echoGuardMod = await import("../src/lib/whatsapp/echo-guard");
+  const confirmMod = await import("../src/lib/whatsapp/confirm-reply");
   return {
     WhatsAppSession: sessionMod.WhatsAppSession,
     WhatsAppOutbound: outboundMod.WhatsAppOutbound,
@@ -194,6 +196,7 @@ async function loadAppModules() {
     isWeeklyReportCronWindow: weeklyMod.isWeeklyReportCronWindow,
     weeklyReportWeekKey: weeklyMod.weeklyReportWeekKey,
     enqueueWeeklyReport: enqueueMod.enqueueWeeklyReport,
+    buildConfirmReply: confirmMod.buildConfirmReply,
     isFixedCostReminderCronWindow:
       fixedReminderMod.isFixedCostReminderCronWindow,
     fixedCostReminderDayKey: fixedReminderMod.fixedCostReminderDayKey,
@@ -419,6 +422,138 @@ async function startSocket(userId: string, mods: AppModules) {
   }
 }
 
+async function routeToSpidernetBridge(
+  sock: WASocket,
+  recentMessages: RecentMessageStore,
+  msg: WAMessage,
+  text: string,
+  chatJid: string
+) {
+  const base = (process.env.SPIDERNET_BASE_URL ?? "http://127.0.0.1:3003").replace(
+    /\/$/,
+    ""
+  );
+  const key = (
+    process.env.WA_BRIDGE_KEY ??
+    process.env.ORION_SERVICE_KEY ??
+    ""
+  ).trim();
+  if (!key) {
+    logger.warn("Spidernet bridge skipped — WA_BRIDGE_KEY unset");
+    return;
+  }
+
+  const senderPhone =
+    messagePhoneCandidates(msg)[0] ||
+    jidToPhone(msg.key.participant) ||
+    jidToPhone((msg.key as { participantPn?: string }).participantPn);
+
+  if (!senderPhone) {
+    logger.warn({ chatJid }, "Spidernet bridge skipped — no sender phone");
+    return;
+  }
+
+  try {
+    const res = await fetch(`${base}/api/internal/vira/chat`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-orion-service-key": key,
+      },
+      body: JSON.stringify({
+        text,
+        senderPhone,
+        chatJid,
+        messageId: msg.key.id ?? undefined,
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      handled?: boolean;
+      reply?: string | null;
+      intent?: string;
+      message?: string;
+    };
+    if (!res.ok) {
+      logger.warn(
+        { status: res.status, body, chatJid },
+        "Spidernet bridge HTTP error"
+      );
+      return;
+    }
+    if (body.handled && body.reply) {
+      await sendTracked(sock, recentMessages, chatJid, { text: body.reply });
+      logger.info(
+        { chatJid, intent: body.intent, senderPhone },
+        "Spidernet bridge replied"
+      );
+    }
+  } catch (err) {
+    logger.error({ err, chatJid }, "Spidernet bridge failed");
+  }
+}
+
+async function routeToOrionChat(
+  sock: WASocket,
+  recentMessages: RecentMessageStore,
+  msg: WAMessage,
+  text: string,
+  jid: string,
+  session: {
+    allowedFrom?: string | null;
+    phoneNumber?: string | null;
+  }
+) {
+  const url = (
+    process.env.ORION_CHAT_URL ??
+    "http://127.0.0.1:3020/api/v1/whatsapp/internal/chat"
+  ).trim();
+  const key = (process.env.ORION_INTERNAL_SERVICE_KEY ?? "").trim();
+  if (!key) {
+    // No ORION bridge configured — stay silent (legacy OpenClaw-on-same-number mode)
+    return;
+  }
+
+  if (!isAllowedSender(msg, session, true)) return;
+
+  const senderPhone =
+    messagePhoneCandidates(msg)[0] ||
+    digitsOnly(session.allowedFrom) ||
+    digitsOnly(session.phoneNumber);
+  if (!senderPhone) return;
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-orion-service-key": key,
+      },
+      body: JSON.stringify({
+        message: text,
+        senderPhone,
+        conversationId: `wa-${senderPhone}`,
+      }),
+      signal: AbortSignal.timeout(60_000),
+    });
+    const body = (await res.json().catch(() => ({}))) as {
+      handled?: boolean;
+      reply?: string | null;
+      reason?: string;
+    };
+    if (!res.ok) {
+      logger.warn({ status: res.status, body }, "ORION chat bridge HTTP error");
+      return;
+    }
+    if (body.handled && body.reply) {
+      await sendTracked(sock, recentMessages, jid, { text: body.reply });
+      logger.info({ senderPhone }, "ORION/VIRA bridge replied");
+    }
+  } catch (err) {
+    logger.error({ err }, "ORION chat bridge failed");
+  }
+}
+
 function isAllowedSender(
   msg: WAMessage,
   session: {
@@ -457,12 +592,21 @@ async function handleMessage(
   recentMessages: RecentMessageStore
 ) {
   const jid = msg.key.remoteJid;
-  if (!jid || jid === "status@broadcast" || jid.endsWith("@g.us")) return;
+  if (!jid || jid === "status@broadcast") return;
 
   const text = extractText(msg).trim();
   if (!text) return;
 
   if (mods.shouldIgnoreWaEcho(text, Boolean(msg.key.fromMe))) {
+    return;
+  }
+
+  // Spidernet group → bridge (Finora WA is the temporary single gateway socket)
+  const spidernetGroup = (process.env.SPIDERNET_GROUP_JID ?? "").trim();
+  if (jid.endsWith("@g.us")) {
+    if (spidernetGroup && jid === spidernetGroup && !msg.key.fromMe) {
+      await routeToSpidernetBridge(sock, recentMessages, msg, text, jid);
+    }
     return;
   }
 
@@ -474,10 +618,11 @@ async function handleMessage(
     return;
   }
 
-  // Shared number with OpenClaw: only handle messages with Finora prefix (default "finora ").
+  // Optional prefix (WA_PREFIX). Empty = natural money commands.
   const stripped = mods.stripWaPrefix(text);
   if (!stripped.ok) {
-    // Silent ignore — let OpenClaw answer non-prefixed chats
+    // Prefixed mode: non-Finora chats go to ORION/VIRA when configured.
+    await routeToOrionChat(sock, recentMessages, msg, text, jid, session);
     return;
   }
 
@@ -493,7 +638,7 @@ async function handleMessage(
         allowedFrom: session.allowedFrom,
         phone: session.phoneNumber,
       },
-      "ignored prefixed message (sender not allowed)"
+      "ignored message (sender not allowed)"
     );
     return;
   }
@@ -549,10 +694,14 @@ async function handleMessage(
 
   const parsed = mods.parseMoneyMessage(body);
   if (!parsed) {
-    // Prefixed but not understood — guide user (OpenClaw already skipped)
-    await sendTracked(sock, recentMessages, jid, {
-      text: `Vira · format tidak dikenali. Contoh: ${mods.formatPrefixExamples()}`,
-    });
+    // With prefix: guide. Without prefix: hand off to ORION/VIRA.
+    if (mods.getWaPrefix()) {
+      await sendTracked(sock, recentMessages, jid, {
+        text: `Vira · format tidak dikenali. Contoh: ${mods.formatPrefixExamples()}`,
+      });
+      return;
+    }
+    await routeToOrionChat(sock, recentMessages, msg, body, jid, session);
     return;
   }
 
@@ -613,11 +762,7 @@ async function handleMessage(
     lastMessageAt: new Date(),
   });
 
-  let reply =
-    `OK · ${parsed.type === "EXPENSE" ? "Expense" : "Income"} ` +
-    `${parsed.categoryHint} ${mods.formatMoney(parsed.amount, parsed.currency)}` +
-    ` · ${account.name}`;
-
+  let tipLine: string | undefined;
   if (parsed.type === "INCOME") {
     const tip = await mods.loadIncomeSaveSuggestion(userId, {
       type: "INCOME",
@@ -627,11 +772,21 @@ async function handleMessage(
     });
     if (tip) {
       const pct = Math.round(tip.rate * 100);
-      reply +=
-        `\nVira · saran tabung ${mods.formatMoney(tip.suggestAmount, tip.currency)}` +
+      tipLine =
+        `Vira · saran tabung ${mods.formatMoney(tip.suggestAmount, tip.currency)}` +
         ` ke ${tip.goalName} (${pct}%, tanpa auto-debit)`;
     }
   }
+
+  const reply = await mods.buildConfirmReply({
+    type: parsed.type,
+    categoryHint: parsed.categoryHint,
+    amount: parsed.amount,
+    currency: parsed.currency,
+    accountName: account.name,
+    description: parsed.description,
+    tipLine,
+  });
 
   await sendTracked(sock, recentMessages, jid, { text: reply });
 
@@ -647,6 +802,10 @@ async function flushOutbound(
   mods: AppModules,
   recentMessages: RecentMessageStore
 ) {
+  // Never flush while QR/connecting — sendMessage crashes without sock.user
+  // and used to mark real alerts as failed permanently.
+  if (!isWaSocketReadyToSend(sock)) return;
+
   const pending = await mods.WhatsAppOutbound.find({
     userId,
     status: "pending",
@@ -679,11 +838,19 @@ async function flushOutbound(
         "outbound WhatsApp message sent"
       );
     } catch (err) {
-      await markOutboundFailed(
-        mods.WhatsAppOutbound,
-        msg._id,
-        err instanceof Error ? err.message : String(err)
-      );
+      const errMsg = err instanceof Error ? err.message : String(err);
+      // Transient: socket dropped mid-send — keep pending for next tick.
+      if (
+        !isWaSocketReadyToSend(sock) ||
+        /undefined \(reading 'id'\)/i.test(errMsg)
+      ) {
+        logger.warn(
+          { err, userId, outboundId: String(msg._id) },
+          "outbound send skipped — socket not ready, leaving pending"
+        );
+        break;
+      }
+      await markOutboundFailed(mods.WhatsAppOutbound, msg._id, errMsg);
       logger.warn(
         { err, userId, outboundId: String(msg._id) },
         "outbound WhatsApp send failed"
@@ -822,7 +989,13 @@ async function tick(mods: AppModules) {
         lastHeartbeatAt: new Date(),
       });
       const entry = active.get(userId);
-      if (entry && !entry.stopping) {
+      // Only flush after open — QR/connecting has no sock.user yet.
+      if (
+        entry &&
+        !entry.stopping &&
+        session.status === "connected" &&
+        isWaSocketReadyToSend(entry.sock)
+      ) {
         await flushOutbound(userId, entry.sock, mods, entry.recentMessages);
       }
     }

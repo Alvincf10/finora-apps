@@ -78,6 +78,26 @@ describe("parseMoneyMessage amount in the middle", () => {
   it("does not treat bare mid-message counts as money", () => {
     expect(parseMoneyMessage("beli 2 baju running")).toBeNull();
   });
+
+  it("does not treat calendar room / WO numbers as money", () => {
+    expect(
+      parseMoneyMessage(
+        "set calender Selasa, 22 Desember 2026 10.00–12.00 WIB Ruang Meeting 1 WO 08"
+      )
+    ).toBeNull();
+    expect(
+      parseMoneyMessage(
+        "set calender untuk tanggal 22 desember jam 10-12 lokasi ruang meeting 1"
+      )
+    ).toBeNull();
+    expect(parseMoneyMessage("set calendar meeting ruang 2")).toBeNull();
+  });
+
+  it("still accepts trailing bare IDR amounts without suffix", () => {
+    expect(
+      parseMoneyMessage("pengeluaran beli makan siang recheese 33000")
+    ).toMatchObject({ amount: 33_000 });
+  });
 });
 
 describe("parseMoneyMessage category priority", () => {
