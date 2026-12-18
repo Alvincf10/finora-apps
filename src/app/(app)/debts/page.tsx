@@ -11,7 +11,6 @@ import {
   Layers,
   MoreVertical,
   Plus,
-  Wallet,
   Zap,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
@@ -20,6 +19,7 @@ import {
   debtProgressPct,
   portfolioFilterMatch,
   resolveDebtVisual,
+  sortUpcomingDebtPayments,
   upcomingPayStatus,
 } from "@/lib/debt-ui";
 import type { Currency, DebtKind } from "@/types";
@@ -93,7 +93,9 @@ type SimContext = {
   spareCashFlow: number;
   suggestedBudget: number;
   cycleLabel: string;
+  upcomingCycleLabel?: string;
   debtsDue?: DebtsDueThisPeriod;
+  debtsDueUpcoming?: DebtsDueThisPeriod;
 };
 
 type PortfolioFilter = "all" | "active" | "completed";
@@ -186,27 +188,7 @@ export default function DebtsPage() {
     return map;
   }, [simCtx?.debtsDue?.items]);
 
-  const thisMonthByCurrency = useMemo(() => {
-    if (simCtx?.debtsDue) {
-      return simCtx.debtsDue.byCurrency
-        .filter((b) => b.totalRemaining > 0 || b.totalDue > 0)
-        .map((b) => [b.currency, b.totalRemaining] as [Currency, number]);
-    }
-    const map = new Map<Currency, number>();
-    for (const debt of debts) {
-      if (debt.status !== "ACTIVE" || debt.remainingAmount <= 0) continue;
-      const months = tenorByDebt[debt._id] ?? defaultTenor(debt);
-      const monthly = monthlyForTenor(debt.remainingAmount, months);
-      map.set(debt.currency, (map.get(debt.currency) ?? 0) + monthly);
-    }
-    return [...map.entries()];
-  }, [debts, tenorByDebt, simCtx?.debtsDue]);
-
   const primaryCurrency = simCtx?.currency ?? "IDR";
-  const dueThisCycle =
-    thisMonthByCurrency.find(([c]) => c === primaryCurrency)?.[1] ??
-    thisMonthByCurrency[0]?.[1] ??
-    0;
 
   const totalRemaining = useMemo(
     () =>
@@ -215,27 +197,6 @@ export default function DebtsPage() {
         .reduce((s, d) => s + d.remainingAmount, 0),
     [activeDebts, primaryCurrency]
   );
-
-  const monthlyInstallments = useMemo(() => {
-    let sum = 0;
-    for (const debt of activeDebts) {
-      if (debt.currency !== primaryCurrency) continue;
-      const months = tenorByDebt[debt._id] ?? defaultTenor(debt);
-      const dueItem = dueByDebtId.get(debt._id);
-      const dirty =
-        debt.installmentMonths !== months ||
-        ((debt.plannedPayment ?? debt.minimumPayment ?? 0) === 0 &&
-          months > 0);
-      const monthly = monthlyForTenor(debt.remainingAmount, months);
-      sum += dirty
-        ? monthly
-        : (dueItem?.monthlyPayment ??
-          debt.plannedPayment ??
-          debt.minimumPayment ??
-          monthly);
-    }
-    return sum;
-  }, [activeDebts, primaryCurrency, tenorByDebt, dueByDebtId]);
 
   const progress = useMemo(() => {
     const scoped = debts.filter((d) => d.currency === primaryCurrency);
@@ -248,14 +209,20 @@ export default function DebtsPage() {
     return { original, remaining, paid, pct };
   }, [debts, primaryCurrency]);
 
-  const upcoming = useMemo(() => {
-    const items = [...(simCtx?.debtsDue?.items ?? [])].sort((a, b) => {
-      const ad = a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
-      const bd = b.dueDate ? new Date(b.dueDate).getTime() : Number.MAX_SAFE_INTEGER;
-      return ad - bd || a.name.localeCompare(b.name);
-    });
-    return items;
-  }, [simCtx?.debtsDue?.items]);
+  const upcoming = useMemo(
+    () =>
+      sortUpcomingDebtPayments(
+        simCtx?.debtsDueUpcoming?.items ?? simCtx?.debtsDue?.items ?? []
+      ),
+    [simCtx?.debtsDueUpcoming?.items, simCtx?.debtsDue?.items]
+  );
+
+  const upcomingTotal = useMemo(
+    () =>
+      simCtx?.debtsDueUpcoming?.totalRemaining ??
+      upcoming.reduce((s, d) => s + d.remainingDue, 0),
+    [simCtx?.debtsDueUpcoming?.totalRemaining, upcoming]
+  );
 
   const portfolio = useMemo(
     () => debts.filter((d) => portfolioFilterMatch(d.status, filter)),
@@ -607,7 +574,7 @@ export default function DebtsPage() {
       </div>
 
       {/* KPI */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
         <div className="finora-surface p-4">
           <div className="mb-2 flex size-9 items-center justify-center rounded-xl bg-destructive/15 text-destructive">
             <Layers className="size-4" />
@@ -624,24 +591,18 @@ export default function DebtsPage() {
             <CalendarDays className="size-4" />
           </div>
           <p className="text-xs text-muted-foreground">
-            {t("debts.kpiDueCycle")}
+            {t("debts.kpiUpcoming")}
           </p>
           <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
-            {money(dueThisCycle, primaryCurrency)}
+            {money(upcomingTotal, primaryCurrency)}
           </p>
+          {simCtx?.upcomingCycleLabel ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {simCtx.upcomingCycleLabel}
+            </p>
+          ) : null}
         </div>
-        <div className="finora-surface p-4">
-          <div className="mb-2 flex size-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-            <Wallet className="size-4" />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {t("debts.kpiMonthly")}
-          </p>
-          <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
-            {money(monthlyInstallments, primaryCurrency)}
-          </p>
-        </div>
-        <div className="finora-surface border-primary/30 bg-primary/10 p-4">
+        <div className="finora-surface border-primary/30 bg-primary/10 p-4 col-span-2 xl:col-span-1">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div className="flex size-9 items-center justify-center rounded-xl bg-primary/20 text-primary">
               <Coins className="size-4" />
@@ -669,13 +630,22 @@ export default function DebtsPage() {
       {/* Upcoming + Strategy */}
       <div className="grid gap-4 lg:grid-cols-5">
         <section className="finora-surface p-4 sm:p-5 lg:col-span-3">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="font-heading text-base font-semibold md:text-lg">
-              {t("debts.upcomingTitle")}
-            </h2>
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-heading text-base font-semibold md:text-lg">
+                {t("debts.upcomingTitle")}
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                {simCtx?.upcomingCycleLabel
+                  ? t("debts.upcomingCycle", {
+                      label: simCtx.upcomingCycleLabel,
+                    })
+                  : t("debts.upcomingNextPeriod")}
+              </p>
+            </div>
             <a
               href="#debt-portfolio"
-              className="inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline"
+              className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-primary hover:underline"
             >
               {t("debts.seeAll")}
               <ChevronRight className="size-3.5" />
@@ -686,61 +656,71 @@ export default function DebtsPage() {
               {t("debts.upcomingEmpty")}
             </p>
           ) : (
-            <ul className="space-y-2">
-              {upcoming.slice(0, 6).map((item) => {
-                const debt = debts.find((d) => d._id === item.debtId);
-                const visual = resolveDebtVisual(item.name, debt?.kind);
-                const Icon = visual.icon;
-                const status = upcomingPayStatus({
-                  dueDate: item.dueDate,
-                  remainingDue: item.remainingDue,
-                });
-                return (
-                  <li
-                    key={item.debtId}
-                    className="flex items-center gap-3 rounded-2xl border border-border/70 bg-surface-elevated/40 px-3 py-3"
-                  >
-                    <span
-                      className={cn(
-                        "flex size-10 shrink-0 items-center justify-center rounded-xl",
-                        visual.bg,
-                        visual.fg
-                      )}
+            <>
+              <div className="mb-3 flex items-baseline justify-between gap-2 rounded-2xl border border-warning/30 bg-warning/10 px-3 py-2.5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  {t("debts.upcomingTotal")}
+                </span>
+                <span className="text-base font-semibold tabular-nums tracking-tight">
+                  {money(upcomingTotal, primaryCurrency)}
+                </span>
+              </div>
+              <ul className="max-h-[28rem] space-y-2 overflow-y-auto pr-0.5">
+                {upcoming.map((item) => {
+                  const debt = debts.find((d) => d._id === item.debtId);
+                  const visual = resolveDebtVisual(item.name, debt?.kind);
+                  const Icon = visual.icon;
+                  const status = upcomingPayStatus({
+                    dueDate: item.dueDate,
+                    remainingDue: item.remainingDue,
+                  });
+                  return (
+                    <li
+                      key={item.debtId}
+                      className="flex items-center gap-3 rounded-2xl border border-border/70 bg-surface-elevated/40 px-3 py-3"
                     >
-                      <Icon className="size-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold">
-                        {item.name}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {formatDue(item.dueDate)}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-sm font-semibold tabular-nums">
-                        {money(item.remainingDue, item.currency)}
-                      </p>
                       <span
                         className={cn(
-                          "mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          status === "paid" &&
-                            "bg-primary/15 text-primary",
-                          status === "upcoming" &&
-                            "bg-primary/15 text-primary",
-                          status === "dueSoon" &&
-                            "bg-destructive/15 text-destructive",
-                          status === "overdue" &&
-                            "bg-destructive/20 text-destructive"
+                          "flex size-10 shrink-0 items-center justify-center rounded-xl",
+                          visual.bg,
+                          visual.fg
                         )}
                       >
-                        {payStatusLabel(status)}
+                        <Icon className="size-4" />
                       </span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-semibold">
+                          {item.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDue(item.dueDate)}
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm font-semibold tabular-nums">
+                          {money(item.remainingDue, item.currency)}
+                        </p>
+                        <span
+                          className={cn(
+                            "mt-0.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                            status === "paid" &&
+                              "bg-primary/15 text-primary",
+                            status === "upcoming" &&
+                              "bg-primary/15 text-primary",
+                            status === "dueSoon" &&
+                              "bg-destructive/15 text-destructive",
+                            status === "overdue" &&
+                              "bg-destructive/20 text-destructive"
+                          )}
+                        >
+                          {payStatusLabel(status)}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
           )}
         </section>
 

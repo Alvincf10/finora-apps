@@ -3,7 +3,7 @@ import { Debt } from "@/models/Debt";
 import { DebtPayment } from "@/models/DebtPayment";
 import {
   creditCardStatementDueDate,
-  resolveCreditCardStatementDue,
+  creditStatementObligation,
   toCreditCardSummary,
 } from "@/lib/financial/credit-cards";
 import { resolveDebtDueWindowEnd } from "@/lib/financial/debts-due-split";
@@ -259,17 +259,31 @@ export async function getDebtsDueInRange(
     let installmentMonths: number | null = null;
     let isInstallment = false;
 
+    let remainingAmount = debt.remainingAmount;
+    let cardIsSourceOfTruth = false;
+    let statementDueDate: Date | undefined;
+
     if (obligationType === "CREDIT_STATEMENT" && linkedAccountId) {
       const card = ccById.get(linkedAccountId);
-      const statementDue = card
-        ? resolveCreditCardStatementDue(card)
-        : Math.max(
-            0,
-            debt.plannedPayment ?? debt.minimumPayment ?? 0
-          );
-      dueAmount = Math.min(statementDue, debt.remainingAmount);
-      monthlyPayment = dueAmount > 0 ? dueAmount : null;
+      const obligation = creditStatementObligation({
+        card: card ?? null,
+        debtRemainingAmount: debt.remainingAmount,
+        debtPlannedPayment: debt.plannedPayment,
+        debtMinimumPayment: debt.minimumPayment,
+      });
+      dueAmount = obligation.dueAmount;
+      monthlyPayment = obligation.monthlyPayment;
+      remainingAmount = obligation.remainingAmount;
+      cardIsSourceOfTruth = obligation.cardIsSourceOfTruth;
       isInstallment = true;
+      if (card) {
+        statementDueDate = creditCardStatementDueDate(
+          card.statementDueDay,
+          start,
+          end,
+          "earliest"
+        );
+      }
     } else {
       const derived = monthlyDebtObligation(debt, start, end);
       dueAmount = derived.dueAmount;
@@ -282,20 +296,27 @@ export async function getDebtsDueInRange(
     // dashboard can show next dues (dueAmount 0 until their window).
     if (
       dueAmount <= 0 &&
-      !(isInstallment && debt.remainingAmount > 0 && monthlyPayment != null)
+      !(isInstallment && remainingAmount > 0 && monthlyPayment != null)
     ) {
       continue;
     }
 
     const debtId = debt._id.toString();
-    const paidAmount = paidTowardDue({
-      payments: paymentsByDebt.get(debtId) ?? [],
-      dueAmount,
-      dueDate: debt.dueDate ? new Date(debt.dueDate) : null,
-      rangeStart: start,
-    });
+    // Card outstanding already nets CC payments — do not also attribute
+    // DebtPayment rows or a partial pay clears the still-owed balance.
+    const paidAmount = cardIsSourceOfTruth
+      ? 0
+      : paidTowardDue({
+          payments: paymentsByDebt.get(debtId) ?? [],
+          dueAmount,
+          dueDate: debt.dueDate ? new Date(debt.dueDate) : null,
+          rangeStart: start,
+        });
     const remainingDue = Math.max(0, dueAmount - paidAmount);
     const currency = debt.currency as Currency;
+    const dueDate =
+      statementDueDate ??
+      (debt.dueDate ? new Date(debt.dueDate) : undefined);
 
     items.push({
       debtId,
@@ -304,8 +325,8 @@ export async function getDebtsDueInRange(
       dueAmount,
       paidAmount,
       remainingDue,
-      remainingAmount: debt.remainingAmount,
-      dueDate: debt.dueDate ? new Date(debt.dueDate).toISOString() : undefined,
+      remainingAmount,
+      dueDate: dueDate?.toISOString(),
       monthlyPayment,
       installmentMonths,
       isInstallment,

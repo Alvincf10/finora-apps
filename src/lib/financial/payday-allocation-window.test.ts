@@ -4,6 +4,7 @@ import {
   getPayCycleBounds,
   isDueOnFollowingPayday,
   resolveAllocationDebtWindow,
+  resolveNextPeriodDebtWindow,
   resolvePaydayTargetCycle,
 } from "@/lib/financial/pay-cycle-bounds";
 
@@ -41,6 +42,17 @@ describe("resolvePaydayTargetCycle", () => {
     const mid = new Date(2026, 10, 15);
     expect(resolvePaydayTargetCycle(25, mid, "current").target).toBe("current");
     expect(resolvePaydayTargetCycle(25, mid, "next").target).toBe("next");
+  });
+});
+
+describe("resolveNextPeriodDebtWindow", () => {
+  it("points Debts upcoming at the next paycheck (25 Des – 24 Jan)", () => {
+    const mid = new Date(2026, 11, 18, 12);
+    const { cycle } = resolveNextPeriodDebtWindow(25, mid);
+    expect(cycle.start.getDate()).toBe(25);
+    expect(cycle.start.getMonth()).toBe(11); // Des
+    expect(cycle.end.getDate()).toBe(24);
+    expect(cycle.end.getMonth()).toBe(0); // Jan
   });
 });
 

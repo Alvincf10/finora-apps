@@ -124,3 +124,20 @@ export function portfolioFilterMatch(
   if (filter === "active") return status === "ACTIVE";
   return status === "PAID" || status === "CANCELLED";
 }
+
+/** Unpaid dues for the Upcoming list, sorted by due date then name. */
+export function sortUpcomingDebtPayments<
+  T extends { remainingDue: number; dueDate?: string; name: string },
+>(items: T[]): T[] {
+  return items
+    .filter((d) => d.remainingDue > 0)
+    .sort((a, b) => {
+      const ad = a.dueDate
+        ? new Date(a.dueDate).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      const bd = b.dueDate
+        ? new Date(b.dueDate).getTime()
+        : Number.MAX_SAFE_INTEGER;
+      return ad - bd || a.name.localeCompare(b.name);
+    });
+}

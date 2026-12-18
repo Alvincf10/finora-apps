@@ -2,11 +2,16 @@ import { ok, handleError } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { Debt } from "@/models/Debt";
 import { User } from "@/models/User";
-import { getPayCycleBuffer } from "@/lib/financial/pay-cycle";
+import {
+  getPayCycleBuffer,
+  isDueOnFollowingPayday,
+  resolveNextPeriodDebtWindow,
+} from "@/lib/financial/pay-cycle";
 import {
   getDebtsDueInRange,
   resolveDebtDueWindowEnd,
 } from "@/lib/financial/debts-due";
+import { sortUpcomingDebtPayments } from "@/lib/debt-ui";
 import {
   monthlyInstallment,
   remainingInstallments,
@@ -14,6 +19,7 @@ import {
   suggestedAffordableBudget,
   type RepaymentStrategy,
 } from "@/lib/financial/debt-repayment";
+import { syncLinkedCreditStatementDebts } from "@/lib/financial/sync-credit-statement-debts";
 import type { Currency } from "@/types";
 import { z } from "zod";
 
@@ -26,6 +32,7 @@ const bodySchema = z.object({
 export async function GET() {
   try {
     const { userId } = await requireUser();
+    await syncLinkedCreditStatementDebts(userId);
     const [user, debts, cycle] = await Promise.all([
       User.findById(userId).lean(),
       Debt.find({ userId, status: "ACTIVE" }).sort({ remainingAmount: 1 }).lean(),
@@ -46,13 +53,62 @@ export async function GET() {
         fixedCosts
     );
 
-    // Same window + payment-aware totals as Dashboard / pay-cycle.
-    const debtsDue = await getDebtsDueInRange(
-      userId,
-      cycle.cycle.start,
-      resolveDebtDueWindowEnd(cycle.cycle.end),
-      currency
+    const paydayDay = Math.min(28, Math.max(1, user?.paydayDay ?? 25));
+    const upcomingPeriod = resolveNextPeriodDebtWindow(paydayDay);
+
+    // Current cycle for KPI "Due this cycle"; next period for Upcoming list.
+    const [debtsDue, debtsDueNextRaw] = await Promise.all([
+      getDebtsDueInRange(
+        userId,
+        cycle.cycle.start,
+        resolveDebtDueWindowEnd(cycle.cycle.end),
+        currency
+      ),
+      getDebtsDueInRange(
+        userId,
+        upcomingPeriod.window.start,
+        upcomingPeriod.window.end,
+        currency
+      ),
+    ]);
+
+    const upcomingItems = sortUpcomingDebtPayments(
+      debtsDueNextRaw.items.filter(
+        (d) => !isDueOnFollowingPayday(d.dueDate, upcomingPeriod.cycle)
+      )
     );
+    const upcomingTotalDue = upcomingItems.reduce((s, d) => s + d.dueAmount, 0);
+    const upcomingTotalPaid = upcomingItems.reduce((s, d) => s + d.paidAmount, 0);
+    const upcomingTotalRemaining = upcomingItems.reduce(
+      (s, d) => s + d.remainingDue,
+      0
+    );
+    const upcomingByCurrency = new Map<
+      Currency,
+      { totalDue: number; totalPaid: number; totalRemaining: number }
+    >();
+    for (const item of upcomingItems) {
+      const bucket = upcomingByCurrency.get(item.currency) ?? {
+        totalDue: 0,
+        totalPaid: 0,
+        totalRemaining: 0,
+      };
+      bucket.totalDue += item.dueAmount;
+      bucket.totalPaid += item.paidAmount;
+      bucket.totalRemaining += item.remainingDue;
+      upcomingByCurrency.set(item.currency, bucket);
+    }
+    const debtsDueUpcoming = {
+      items: upcomingItems,
+      totalDue: upcomingTotalDue,
+      totalPaid: upcomingTotalPaid,
+      totalRemaining: upcomingTotalRemaining,
+      currency,
+      byCurrency: [...upcomingByCurrency.entries()].map(([c, totals]) => ({
+        currency: c,
+        ...totals,
+      })),
+    };
 
     const debtRows = debts
       .filter((d) => d.currency === currency)
@@ -109,8 +165,10 @@ export async function GET() {
       minimumTotal,
       suggestedBudget,
       cycleLabel: cycle.cycle.label,
+      upcomingCycleLabel: upcomingPeriod.cycle.label,
       debts: debtRows,
       debtsDue,
+      debtsDueUpcoming,
     });
   } catch (error) {
     return handleError(error);

@@ -40,13 +40,16 @@ export function resolveCreditCardStatementDue(account: {
 
 /**
  * Statement-due calendar day inside [start, end].
- * Prefers the latest match so post-payday dues (e.g. Nov 25 after a
+ * Default prefers the latest match so post-payday dues (e.g. Nov 25 after a
  * cycle ending Nov 24) win over an earlier day in the same window.
+ * Use `earliest` for Debts upcoming so payday-aligned dues (tgl 25) stay on
+ * this paycheck instead of the following payday at month-end spill.
  */
 export function creditCardStatementDueDate(
   day: number | null | undefined,
   start: Date,
-  end: Date
+  end: Date,
+  prefer: "latest" | "earliest" = "latest"
 ): Date | undefined {
   if (day == null || day < 1 || day > 31) return undefined;
   const cursor = new Date(start.getFullYear(), start.getMonth(), 1);
@@ -67,10 +70,58 @@ export function creditCardStatementDueDate(
       0,
       0
     );
-    if (due >= start && due <= end) found = due;
+    if (due >= start && due <= end) {
+      if (prefer === "earliest") return due;
+      found = due;
+    }
     cursor.setMonth(cursor.getMonth() + 1);
   }
   return found;
+}
+
+/**
+ * CREDIT_STATEMENT obligation for Debts / upcoming.
+ * When a linked card exists, the card outstanding/statement is the source of
+ * truth — never cap by a stale mirrored debt.remainingAmount.
+ */
+export function creditStatementObligation(input: {
+  card?: {
+    currentBalance?: number | null;
+    statementDueAmount?: number | null;
+    debitMode?: boolean | null;
+  } | null;
+  debtRemainingAmount: number;
+  debtPlannedPayment?: number | null;
+  debtMinimumPayment?: number | null;
+}): {
+  dueAmount: number;
+  remainingAmount: number;
+  monthlyPayment: number | null;
+  /** Card balance already nets payments — skip debt-payment attribution. */
+  cardIsSourceOfTruth: boolean;
+} {
+  if (input.card) {
+    const dueAmount = resolveCreditCardStatementDue(input.card);
+    const remainingAmount = Math.max(0, input.card.currentBalance ?? 0);
+    return {
+      dueAmount,
+      remainingAmount,
+      monthlyPayment: dueAmount > 0 ? dueAmount : null,
+      cardIsSourceOfTruth: true,
+    };
+  }
+
+  const planned = Math.max(
+    0,
+    input.debtPlannedPayment ?? input.debtMinimumPayment ?? 0
+  );
+  const dueAmount = Math.min(planned, Math.max(0, input.debtRemainingAmount));
+  return {
+    dueAmount,
+    remainingAmount: Math.max(0, input.debtRemainingAmount),
+    monthlyPayment: dueAmount > 0 ? dueAmount : null,
+    cardIsSourceOfTruth: false,
+  };
 }
 
 export function toCreditCardSummary(account: {

@@ -1,11 +1,13 @@
 import { ok, handleError } from "@/lib/api";
 import { requireUser } from "@/lib/session";
 import { createDebtSchema } from "@/lib/validations";
+import { syncLinkedCreditStatementDebts } from "@/lib/financial/sync-credit-statement-debts";
 import { Debt } from "@/models/Debt";
 
 export async function GET() {
   try {
     const { userId } = await requireUser();
+    await syncLinkedCreditStatementDebts(userId);
     const debts = await Debt.find({ userId }).sort({ createdAt: -1 });
     return ok(debts);
   } catch (error) {

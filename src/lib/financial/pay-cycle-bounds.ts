@@ -137,6 +137,22 @@ export function resolveAllocationDebtWindow(cycle: {
   };
 }
 
+/**
+ * Next pay-cycle debt window for Debts "Upcoming payments".
+ * Always the cycle after the one currently running (e.g. mid Dec →
+ * 25 Des – 24 Jan), so you can pre-calc what the next paycheck funds.
+ */
+export function resolveNextPeriodDebtWindow(
+  paydayDay: number,
+  now: Date = new Date()
+): { cycle: PayCycleBounds; window: { start: Date; end: Date } } {
+  const { nextCycle } = resolvePaydayTargetCycle(paydayDay, now, "auto");
+  return {
+    cycle: nextCycle,
+    window: resolveAllocationDebtWindow(nextCycle),
+  };
+}
+
 /** Calendar start of the payday that opens the cycle after `cycle`. */
 export function followingPaydayFromCycle(cycle: { end: Date }): Date {
   const probe = startOfDay(new Date(cycle.end));

@@ -30,6 +30,7 @@ export {
   isDueOnFollowingPayday,
   periodFromDate,
   resolveAllocationDebtWindow,
+  resolveNextPeriodDebtWindow,
   resolvePaydayTargetCycle,
   shiftPeriodRef,
   toDateInputValue,

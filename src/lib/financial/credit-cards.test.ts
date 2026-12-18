@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   creditCardStatementDueDate,
+  creditStatementObligation,
   resolveCreditCardStatementDue,
   toCreditCardSummary,
 } from "@/lib/financial/credit-cards";
@@ -85,6 +86,44 @@ describe("creditCardStatementDueDate", () => {
     const start = new Date(2026, 9, 26);
     const end = new Date(2026, 10, 24, 23, 59, 59, 999);
     expect(creditCardStatementDueDate(25, start, end)).toBeUndefined();
+  });
+
+  it("earliest prefer keeps payday due on this paycheck window", () => {
+    const start = new Date(2026, 11, 25);
+    const end = new Date(2027, 0, 31, 23, 59, 59, 999);
+    const latest = creditCardStatementDueDate(25, start, end, "latest");
+    const earliest = creditCardStatementDueDate(25, start, end, "earliest");
+    expect(latest?.getMonth()).toBe(0); // Jan 25
+    expect(earliest?.getMonth()).toBe(11); // Des 25
+    expect(earliest?.getDate()).toBe(25);
+  });
+});
+
+describe("creditStatementObligation", () => {
+  it("uses card outstanding for debit-mode even when debt remaining is stale", () => {
+    const result = creditStatementObligation({
+      card: {
+        currentBalance: 3_000_000,
+        statementDueAmount: 0,
+        debitMode: true,
+      },
+      debtRemainingAmount: 992_012,
+      debtPlannedPayment: 992_012,
+    });
+    expect(result.dueAmount).toBe(3_000_000);
+    expect(result.remainingAmount).toBe(3_000_000);
+    expect(result.monthlyPayment).toBe(3_000_000);
+    expect(result.cardIsSourceOfTruth).toBe(true);
+  });
+
+  it("falls back to debt fields when card is missing", () => {
+    const result = creditStatementObligation({
+      card: null,
+      debtRemainingAmount: 992_012,
+      debtPlannedPayment: 2_000_000,
+    });
+    expect(result.dueAmount).toBe(992_012);
+    expect(result.cardIsSourceOfTruth).toBe(false);
   });
 });
 
