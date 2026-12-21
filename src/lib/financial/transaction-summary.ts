@@ -108,13 +108,21 @@ export function buildTransactionListFilter(input: TxListFilterInput) {
   return filter;
 }
 
+/**
+ * `find()` casts string ids to ObjectId, but `aggregate()` does not.
+ * Without this, the list can show rows while the KPI summary stays at 0.
+ */
+export function castTransactionFilter(filter: Record<string, unknown>) {
+  return Transaction.find(filter).cast() as Record<string, unknown>;
+}
+
 async function aggregateTotals(filter: Record<string, unknown>) {
   const rows = await Transaction.aggregate<{
     _id: string;
     total: number;
     count: number;
   }>([
-    { $match: filter },
+    { $match: castTransactionFilter(filter) },
     {
       $group: {
         _id: "$type",
