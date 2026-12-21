@@ -863,6 +863,9 @@ export const en = {
     targetAmount: "Target amount",
     targetDate: "Target date",
     saved: "Saved",
+    savedAmount: "Saved amount",
+    savedAmountHint:
+      "Use this when some of the saved money was already spent. Account balances stay unchanged.",
     deadline: "Target date",
     progress: "Progress",
     empty: "No goals yet.",

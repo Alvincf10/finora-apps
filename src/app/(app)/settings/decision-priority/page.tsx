@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import {
   DECISION_PREFERENCE_LABELS,
   DECISION_PREFERENCES,
@@ -20,7 +21,7 @@ export default function SettingsDecisionPriorityPage() {
   const { t, locale } = useI18n();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [preference, setPreference] = useState<DecisionPreference>("UNSET");
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, begin, end } = useSubmitLock();
 
   useEffect(() => {
     api<Settings>("/api/settings")
@@ -34,8 +35,9 @@ export default function SettingsDecisionPriorityPage() {
   }, [t]);
 
   async function save(next: DecisionPreference) {
+    if (saving) return;
+    if (!begin()) return;
     setPreference(next);
-    setSaving(true);
     try {
       const updated = await api<Settings>("/api/settings", {
         method: "PATCH",
@@ -47,7 +49,7 @@ export default function SettingsDecisionPriorityPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 

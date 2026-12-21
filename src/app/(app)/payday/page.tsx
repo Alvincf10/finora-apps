@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import {
   resolveFixedReserveFunding,
   sumUnpaidFixedAmount,
@@ -50,22 +51,44 @@ import {
 
 export default function PaydayAllocationPage() {
   const { t, intlLocale } = useI18n();
-  const [data, setData] = useState<PaydayAllocationData | null>(null);
-  const [envelopes, setEnvelopes] = useState<PaydayEnvelope[]>([]);
-  const [salary, setSalary] = useState(0);
-  const [startingCash, setStartingCash] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [paydayBoot] = useState(() =>
+    peekApiCache<PaydayAllocationData>("/api/payday-allocation")
+  );
+  const [data, setData] = useState<PaydayAllocationData | null>(
+    () => paydayBoot ?? null
+  );
+  const [envelopes, setEnvelopes] = useState<PaydayEnvelope[]>(
+    () => paydayBoot?.envelopes ?? []
+  );
+  const [salary, setSalary] = useState(() => paydayBoot?.salary ?? 0);
+  const [startingCash, setStartingCash] = useState(
+    () => paydayBoot?.startingCash ?? 0
+  );
+  const [loading, setLoading] = useState(() => !paydayBoot);
+  const { pending: saving, begin: beginSave, end: endSave } = useSubmitLock();
+  const { begin: beginSettle, end: endSettle } = useSubmitLock();
+  const { begin: beginReset, end: endReset } = useSubmitLock();
   const [settlingKey, setSettlingKey] = useState<string | null>(null);
   const [confirmEnv, setConfirmEnv] = useState<PaydayEnvelope | null>(null);
   const [editEnv, setEditEnv] = useState<PaydayEnvelope | null>(null);
   const [settleAccountId, setSettleAccountId] = useState("");
-  const [fundingAccounts, setFundingAccounts] = useState<FundingAccount[]>([]);
+  const [fundingAccounts, setFundingAccounts] = useState<FundingAccount[]>(() =>
+    (peekApiCache<FundingAccount[]>("/api/accounts") ?? []).filter(
+      (a) => a.isActive && ["BANK", "CASH", "E_WALLET"].includes(a.type)
+    )
+  );
   const isMobile = useIsMobile();
   const [openSteps, setOpenSteps] = useState<Record<string, boolean>>(() =>
     defaultWaterfallOpenState(false)
   );
-  const [fixedReserveBalance, setFixedReserveBalance] = useState(0);
+  const [fixedReserveBalance, setFixedReserveBalance] = useState(() =>
+    (peekApiCache<FundingAccount[]>("/api/accounts") ?? [])
+      .filter(
+        (a) =>
+          a.isActive && a.type !== "CREDIT_CARD" && /fixed/i.test(a.name)
+      )
+      .reduce((sum, a) => sum + (a.currentBalance ?? 0), 0)
+  );
   const [cycleTarget, setCycleTarget] = useState<CycleTarget | "auto">("auto");
   const [resetOpen, setResetOpen] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
@@ -81,7 +104,7 @@ export default function PaydayAllocationPage() {
 
   const load = useCallback(
     async (refresh = false, target: CycleTarget | "auto" = cycleTarget) => {
-      setLoading(true);
+      if (!peekApiCache("/api/payday-allocation")) setLoading(true);
       try {
         const params = new URLSearchParams();
         if (refresh) params.set("refresh", "1");
@@ -312,6 +335,7 @@ export default function PaydayAllocationPage() {
   }
 
   async function settleEnvelope(env: PaydayEnvelope) {
+    if (settlingKey) return;
     if (!settleAccountId) {
       toast.error(t("paydayAllocation.settleNeedAccount"));
       return;
@@ -327,6 +351,7 @@ export default function PaydayAllocationPage() {
       );
       return;
     }
+    if (!beginSettle()) return;
     setSettlingKey(env.key);
     try {
       const result = await api<{
@@ -366,6 +391,7 @@ export default function PaydayAllocationPage() {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
       setSettlingKey(null);
+      endSettle();
     }
   }
 
@@ -388,6 +414,7 @@ export default function PaydayAllocationPage() {
   }
 
   async function onSave() {
+    if (saving) return;
     if (!canActivateAllocation(cashShortfall)) {
       toast.error(
         t("paydayAllocation.saveBlockedShortfall", {
@@ -396,7 +423,7 @@ export default function PaydayAllocationPage() {
       );
       return;
     }
-    setSaving(true);
+    if (!beginSave()) return;
     try {
       await api("/api/payday-allocation", {
         method: "POST",
@@ -413,7 +440,7 @@ export default function PaydayAllocationPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      endSave();
     }
   }
 
@@ -437,6 +464,8 @@ export default function PaydayAllocationPage() {
   }
 
   async function confirmReset() {
+    if (resetConfirming) return;
+    if (!beginReset()) return;
     setResetConfirming(true);
     try {
       await api("/api/payday-allocation", {
@@ -453,6 +482,7 @@ export default function PaydayAllocationPage() {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
       setResetConfirming(false);
+      endReset();
     }
   }
 

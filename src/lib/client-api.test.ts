@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/lib/client-api";
+import { api, clearApiGetCache, peekApiCache } from "@/lib/client-api";
 
 describe("api client helper", () => {
   afterEach(() => {
+    clearApiGetCache();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -28,5 +29,30 @@ describe("api client helper", () => {
       })
     );
     await expect(api("/api/x")).rejects.toThrow("boom");
+  });
+
+  it("keeps the last GET payload so a remount can render immediately", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        json: async () => ({ success: true, data: { total: 4 } }),
+      })
+    );
+    await api<{ total: number }>("/api/transactions");
+    expect(peekApiCache<{ total: number }>("/api/transactions")).toEqual({
+      total: 4,
+    });
+  });
+
+  it("drops cached GETs after a successful write", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        json: async () => ({ success: true, data: { ok: true } }),
+      })
+    );
+    await api("/api/goals");
+    await api("/api/goals", { method: "POST", body: "{}" });
+    expect(peekApiCache("/api/goals")).toBeUndefined();
   });
 });

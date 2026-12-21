@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, toMinorUnits } from "@/lib/money";
 import type { Currency } from "@/types";
 import { useI18n } from "@/components/i18n-provider";
@@ -139,7 +140,7 @@ export default function SimulatorPage() {
   const [comparison, setComparison] = useState<ComparisonPayload | null>(null);
   /** Scenario id for AI Scenario Explainer (must be persisted). */
   const [explainFocusId, setExplainFocusId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, begin, end } = useSubmitLock();
   const [scenarioExplainerOn, setScenarioExplainerOn] = useState(true);
 
   const loadSaved = useCallback(async () => {
@@ -177,8 +178,9 @@ export default function SimulatorPage() {
   }
 
   async function run() {
+    if (busy) return;
+    if (!begin()) return;
     try {
-      setBusy(true);
       const assumptions = buildAssumptionsBody();
       // Legacy simulator endpoint still accepts expenseOverrides array
       const legacyBody: Record<string, unknown> = {};
@@ -206,13 +208,14 @@ export default function SimulatorPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function saveScenario() {
+    if (busy) return;
+    if (!begin()) return;
     try {
-      setBusy(true);
       const assumptions = buildAssumptionsBody();
       const created = await api<SavedScenario>("/api/scenarios", {
         method: "POST",
@@ -230,11 +233,13 @@ export default function SimulatorPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function removeScenario(id: string) {
+    if (busy) return;
+    if (!begin()) return;
     try {
       await api(`/api/scenarios/${id}`, { method: "DELETE" });
       setSelectedIds((prev) => prev.filter((x) => x !== id));
@@ -242,16 +247,19 @@ export default function SimulatorPage() {
       await loadSaved();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      end();
     }
   }
 
   async function compareSelected() {
+    if (busy) return;
     if (selectedIds.length === 0) {
       toast.error("Pilih minimal 1 skenario tersimpan");
       return;
     }
+    if (!begin()) return;
     try {
-      setBusy(true);
       const data = await api<ComparisonPayload>("/api/scenarios", {
         method: "PUT",
         body: JSON.stringify({ ids: selectedIds }),
@@ -260,7 +268,7 @@ export default function SimulatorPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -444,7 +452,7 @@ export default function SimulatorPage() {
               disabled={busy}
               className="flex-1 rounded-full"
             >
-              {t("simulator.saveScenario")}
+              {busy ? t("common.saving") : t("simulator.saveScenario")}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">

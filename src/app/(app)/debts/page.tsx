@@ -13,7 +13,8 @@ import {
   Plus,
   Zap,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import {
   debtProgressPct,
@@ -135,8 +136,13 @@ function statusLabel(
 
 export default function DebtsPage() {
   const { t, intlLocale } = useI18n();
-  const [debts, setDebts] = useState<Debt[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [debts, setDebts] = useState<Debt[]>(
+    () => peekApiCache<Debt[]>("/api/debts") ?? []
+  );
+  const [accounts, setAccounts] = useState<Account[]>(
+    () =>
+      peekApiCache<Account[]>("/api/accounts")?.filter((a) => a.isActive) ?? []
+  );
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState<string | null>(null);
@@ -145,9 +151,25 @@ export default function DebtsPage() {
   const [formCurrency, setFormCurrency] = useState<Currency>("IDR");
   const [createMonths, setCreateMonths] = useState(6);
   const [createAmountMajor, setCreateAmountMajor] = useState(0);
-  const [tenorByDebt, setTenorByDebt] = useState<Record<string, number>>({});
+  const [tenorByDebt, setTenorByDebt] = useState<Record<string, number>>(() => {
+    const next: Record<string, number> = {};
+    for (const debt of peekApiCache<Debt[]>("/api/debts") ?? []) {
+      next[debt._id] = defaultTenor(debt);
+    }
+    return next;
+  });
   const [savingTenor, setSavingTenor] = useState<string | null>(null);
-  const [simCtx, setSimCtx] = useState<SimContext | null>(null);
+  const { pending: creating, begin: beginCreate, end: endCreate } =
+    useSubmitLock();
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
+  const { pending: paying, begin: beginPay, end: endPay } = useSubmitLock();
+  const { pending: deleting, begin: beginDelete, end: endDelete } =
+    useSubmitLock();
+  const { begin: beginTenor, end: endTenor } = useSubmitLock();
+  const [simCtx, setSimCtx] = useState<SimContext | null>(
+    () => peekApiCache<SimContext>("/api/debts/simulate") ?? null
+  );
   const [filter, setFilter] = useState<PortfolioFilter>("active");
 
   const money = (amount: number, currency: Currency) =>
@@ -246,11 +268,13 @@ export default function DebtsPage() {
   }
 
   async function saveCicilan(debt: Debt, monthsOverride?: number) {
+    if (savingTenor) return;
     const months =
       monthsOverride ?? tenorByDebt[debt._id] ?? defaultTenor(debt);
     const safe = Math.min(600, Math.max(1, Math.floor(months) || 1));
     setTenorByDebt((prev) => ({ ...prev, [debt._id]: safe }));
     const plannedPayment = monthlyForTenor(debt.remainingAmount, safe);
+    if (!beginTenor()) return;
     setSavingTenor(debt._id);
     try {
       await api(`/api/debts/${debt._id}`, {
@@ -272,6 +296,7 @@ export default function DebtsPage() {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
       setSavingTenor(null);
+      endTenor();
     }
   }
 
@@ -281,8 +306,10 @@ export default function DebtsPage() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (creating) return;
     const form = new FormData(e.currentTarget);
     const currency = String(form.get("currency")) as Currency;
+    if (!beginCreate()) return;
     try {
       const originalAmount = toMinorUnits(
         Number(form.get("originalAmount")),
@@ -314,12 +341,16 @@ export default function DebtsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endCreate();
     }
   }
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>, debt: Debt) {
     e.preventDefault();
+    if (savingEdit) return;
     const form = new FormData(e.currentTarget);
+    if (!beginEdit()) return;
     try {
       const monthsRaw = Number(form.get("installmentMonths"));
       const monthlyRaw = Number(form.get("plannedPayment"));
@@ -361,14 +392,18 @@ export default function DebtsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endEdit();
     }
   }
 
   async function onPay(e: React.FormEvent<HTMLFormElement>, debtId: string) {
     e.preventDefault();
+    if (paying) return;
     const form = new FormData(e.currentTarget);
     const debt = debts.find((d) => d._id === debtId);
     if (!debt) return;
+    if (!beginPay()) return;
     try {
       await api(`/api/debts/${debtId}/payments`, {
         method: "POST",
@@ -383,11 +418,14 @@ export default function DebtsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endPay();
     }
   }
 
   async function onDelete() {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    if (!beginDelete()) return;
     try {
       await api(`/api/debts/${deleteTarget._id}`, { method: "DELETE" });
       toast.success(t("debts.deleted"));
@@ -396,6 +434,8 @@ export default function DebtsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endDelete();
     }
   }
 
@@ -564,8 +604,12 @@ export default function DebtsPage() {
                   <Label>{t("debts.firstDueOptional")}</Label>
                   <Input name="dueDate" type="date" />
                 </div>
-                <Button type="submit" className="w-full rounded-full">
-                  {t("common.create")}
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={creating}
+                >
+                  {creating ? t("common.saving") : t("common.create")}
                 </Button>
               </form>
             </DialogContent>
@@ -967,7 +1011,7 @@ export default function DebtsPage() {
                           type="button"
                           variant="secondary"
                           className="w-full rounded-full"
-                          disabled={savingTenor === debt._id}
+                          disabled={savingTenor != null}
                           onClick={() => saveCicilan(debt)}
                         >
                           {savingTenor === debt._id
@@ -1046,8 +1090,12 @@ export default function DebtsPage() {
                                 .slice(0, 10)}
                             />
                           </div>
-                          <Button type="submit" className="w-full rounded-full">
-                            {t("debts.savePayment")}
+                          <Button
+                            type="submit"
+                            className="w-full rounded-full"
+                            disabled={paying}
+                          >
+                            {paying ? t("common.saving") : t("debts.savePayment")}
                           </Button>
                         </form>
                       </DialogContent>
@@ -1152,8 +1200,14 @@ export default function DebtsPage() {
                             </option>
                           </select>
                         </div>
-                        <Button type="submit" className="w-full rounded-full">
-                          {t("debts.saveChanges")}
+                        <Button
+                          type="submit"
+                          className="w-full rounded-full"
+                          disabled={savingEdit}
+                        >
+                          {savingEdit
+                            ? t("common.saving")
+                            : t("debts.saveChanges")}
                         </Button>
                       </form>
                     </DialogContent>
@@ -1189,9 +1243,10 @@ export default function DebtsPage() {
             <Button
               type="button"
               variant="destructive"
+              disabled={deleting}
               onClick={() => void onDelete()}
             >
-              {t("common.delete")}
+              {deleting ? t("common.saving") : t("common.delete")}
             </Button>
           </div>
         </DialogContent>

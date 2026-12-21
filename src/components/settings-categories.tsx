@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,7 +39,7 @@ export function SettingsCategories() {
   const [createOpen, setCreateOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [createType, setCreateType] = useState<"INCOME" | "EXPENSE">("EXPENSE");
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, begin, end } = useSubmitLock();
 
   const editing = categories.find((c) => c._id === editId) ?? null;
 
@@ -70,9 +71,10 @@ export function SettingsCategories() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     const form = new FormData(e.currentTarget);
     const parentId = String(form.get("parentId") || "");
-    setBusy(true);
+    if (!begin()) return;
     try {
       await api("/api/categories", {
         method: "POST",
@@ -89,16 +91,16 @@ export function SettingsCategories() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!editing) return;
+    if (!editing || busy) return;
     const form = new FormData(e.currentTarget);
     const parentId = String(form.get("parentId") || "");
-    setBusy(true);
+    if (!begin()) return;
     try {
       await api(`/api/categories/${editing._id}`, {
         method: "PATCH",
@@ -113,15 +115,16 @@ export function SettingsCategories() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function onDelete(category: Category) {
+    if (busy) return;
     if (!window.confirm(t("settings.categoriesDeleteConfirm", { name: category.name }))) {
       return;
     }
-    setBusy(true);
+    if (!begin()) return;
     try {
       await api(`/api/categories/${category._id}`, { method: "DELETE" });
       toast.success(t("settings.categoriesDeleted"));
@@ -129,7 +132,7 @@ export function SettingsCategories() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 

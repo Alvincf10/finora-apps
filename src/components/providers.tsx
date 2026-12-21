@@ -19,8 +19,11 @@ function ClientToaster() {
   return (
     <Toaster
       richColors
-      position="top-center"
-      offset={{ top: "calc(0.75rem + env(safe-area-inset-top))" }}
+      position="top-right"
+      offset={{
+        top: "calc(0.75rem + env(safe-area-inset-top))",
+        right: "0.75rem",
+      }}
     />
   );
 }

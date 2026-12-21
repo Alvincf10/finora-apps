@@ -185,4 +185,16 @@ export function projectOverallMonths(
   return Math.ceil(remaining / monthly);
 }
 
+/** Keep ACTIVE/COMPLETED in sync after a target or saved-amount edit. */
+export function goalStatusAfterAmounts(
+  status: string,
+  currentAmount: number,
+  targetAmount: number
+) {
+  if (status === "CANCELLED") return status;
+  if (currentAmount >= targetAmount) return "COMPLETED";
+  if (status === "COMPLETED" && currentAmount < targetAmount) return "ACTIVE";
+  return status;
+}
+
 export const GOAL_FLAG_ICON = Flag;

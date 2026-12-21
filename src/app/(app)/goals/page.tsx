@@ -10,7 +10,8 @@ import {
   Plus,
   Target,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, toMinorUnits, fromMinorUnits, percent } from "@/lib/money";
 import {
   idealSavingsToTarget,
@@ -110,16 +111,31 @@ function GoalMark({
 
 export default function GoalsPage() {
   const { t, intlLocale } = useI18n();
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [goals, setGoals] = useState<Goal[]>(
+    () => peekApiCache<Goal[]>("/api/goals") ?? []
+  );
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => peekApiCache<Account[]>("/api/accounts")?.filter((a) => a.isActive) ?? []
+  );
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [contributeOpen, setContributeOpen] = useState<string | null>(null);
   const [formCurrency, setFormCurrency] = useState<Currency>("IDR");
   const [filter, setFilter] = useState<GoalFilter>("active");
   const [sort, setSort] = useState<GoalSort>("nearest");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    const cached = peekApiCache<Goal[]>("/api/goals") ?? [];
+    return (
+      cached.find((g) => g.status === "ACTIVE")?._id ?? cached[0]?._id ?? null
+    );
+  });
   const [dailyMajor, setDailyMajor] = useState(0);
+  const { pending: creating, begin: beginCreate, end: endCreate } =
+    useSubmitLock();
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
+  const { pending: contributing, begin: beginContribute, end: endContribute } =
+    useSubmitLock();
 
   async function load() {
     const [goalList, accountList] = await Promise.all([
@@ -140,8 +156,10 @@ export default function GoalsPage() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (creating) return;
     const form = new FormData(e.currentTarget);
     const currency = String(form.get("currency")) as Currency;
+    if (!beginCreate()) return;
     try {
       await api("/api/goals", {
         method: "POST",
@@ -157,12 +175,16 @@ export default function GoalsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endCreate();
     }
   }
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>, goal: Goal) {
     e.preventDefault();
+    if (savingEdit) return;
     const form = new FormData(e.currentTarget);
+    if (!beginEdit()) return;
     try {
       await api(`/api/goals/${goal._id}`, {
         method: "PATCH",
@@ -173,6 +195,10 @@ export default function GoalsPage() {
             goal.currency
           ),
           targetDate: form.get("targetDate") || undefined,
+          currentAmount: toMinorUnits(
+            Number(form.get("currentAmount")),
+            goal.currency
+          ),
         }),
       });
       toast.success(t("goals.updated"));
@@ -180,6 +206,8 @@ export default function GoalsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endEdit();
     }
   }
 
@@ -188,9 +216,11 @@ export default function GoalsPage() {
     goalId: string
   ) {
     e.preventDefault();
+    if (contributing) return;
     const form = new FormData(e.currentTarget);
     const goal = goals.find((g) => g._id === goalId);
     if (!goal) return;
+    if (!beginContribute()) return;
     try {
       await api(`/api/goals/${goalId}`, {
         method: "POST",
@@ -205,6 +235,8 @@ export default function GoalsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endContribute();
     }
   }
 
@@ -538,8 +570,12 @@ export default function GoalsPage() {
                       defaultValue={new Date().toISOString().slice(0, 10)}
                     />
                   </div>
-                  <Button type="submit" className="w-full rounded-full">
-                    {t("common.save")}
+                  <Button
+                    type="submit"
+                    className="w-full rounded-full"
+                    disabled={contributing}
+                  >
+                    {contributing ? t("common.saving") : t("common.save")}
                   </Button>
                 </form>
               </DialogContent>
@@ -569,6 +605,7 @@ export default function GoalsPage() {
                 key={
                   goal._id +
                   String(goal.targetAmount) +
+                  String(goal.currentAmount) +
                   String(goal.targetDate ?? "") +
                   goal.name
                 }
@@ -578,6 +615,21 @@ export default function GoalsPage() {
                 <div className="space-y-2">
                   <Label>{t("common.name")}</Label>
                   <Input name="name" required defaultValue={goal.name} />
+                </div>
+                <div className="space-y-2">
+                  <Label>{t("goals.savedAmount")}</Label>
+                  <CurrencyAmountInput
+                    name="currentAmount"
+                    currency={goal.currency}
+                    required
+                    defaultValue={fromMinorUnits(
+                      goal.currentAmount,
+                      goal.currency
+                    )}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t("goals.savedAmountHint")}
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <Label>{t("goals.targetAmount")}</Label>
@@ -599,8 +651,12 @@ export default function GoalsPage() {
                     defaultValue={toDateInput(goal.targetDate)}
                   />
                 </div>
-                <Button type="submit" className="w-full rounded-full">
-                  {t("common.saveChanges")}
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? t("common.saving") : t("common.saveChanges")}
                 </Button>
               </form>
             </DialogContent>
@@ -677,8 +733,12 @@ export default function GoalsPage() {
                 <Label>{t("goals.targetDate")}</Label>
                 <Input name="targetDate" type="date" />
               </div>
-              <Button type="submit" className="w-full rounded-full">
-                {t("common.create")}
+              <Button
+                type="submit"
+                className="w-full rounded-full"
+                disabled={creating}
+              >
+                {creating ? t("common.saving") : t("common.create")}
               </Button>
             </form>
           </DialogContent>

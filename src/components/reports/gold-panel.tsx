@@ -12,6 +12,7 @@ import {
 import { toast } from "sonner";
 import { Coins, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import {
   projectGoldMonths,
@@ -125,7 +126,7 @@ export function GoldPanel() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, begin, end } = useSubmitLock();
   const [payOpen, setPayOpen] = useState(false);
   const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
 
@@ -254,11 +255,12 @@ export function GoldPanel() {
 
   async function savePlan(e: FormEvent) {
     e.preventDefault();
+    if (saving) return;
     if (principalMajor <= 0) {
       toast.error(t("reports.goldNeedPrincipal"));
       return;
     }
-    setSaving(true);
+    if (!begin()) return;
     try {
       if (creating || !plan) {
         const res = await api<GoldResponse>("/api/reports/weekly/gold", {
@@ -293,18 +295,18 @@ export function GoldPanel() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 
   async function savePayment(e: FormEvent) {
     e.preventDefault();
-    if (!plan) return;
+    if (!plan || saving) return;
     if (payPokokMajor <= 0 && payBungaMajor <= 0) {
       toast.error(t("reports.goldNeedPaymentSplit"));
       return;
     }
-    setSaving(true);
+    if (!begin()) return;
     try {
       const principalPortion =
         payPokokMajor > 0 ? toMinorUnits(payPokokMajor, currency) : 0;
@@ -346,13 +348,13 @@ export function GoldPanel() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 
   async function deletePayment(paymentId: string) {
-    if (!plan) return;
-    setSaving(true);
+    if (!plan || saving) return;
+    if (!begin()) return;
     try {
       await api("/api/reports/weekly/gold", {
         method: "POST",
@@ -367,16 +369,16 @@ export function GoldPanel() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 
   async function deletePlan() {
-    if (!plan) return;
+    if (!plan || saving) return;
     if (!window.confirm(t("reports.goldDeleteConfirm", { name: plan.name }))) {
       return;
     }
-    setSaving(true);
+    if (!begin()) return;
     try {
       await api("/api/reports/weekly/gold", {
         method: "POST",
@@ -387,7 +389,7 @@ export function GoldPanel() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 
@@ -502,7 +504,7 @@ export function GoldPanel() {
             </div>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
               <Button type="submit" disabled={saving} size="sm">
-                {t("reports.goldSavePlan")}
+                {saving ? t("common.saving") : t("reports.goldSavePlan")}
               </Button>
               {plan && (creating || editing) ? (
                 <Button
@@ -820,9 +822,11 @@ export function GoldPanel() {
                   </div>
                   <div className="flex gap-2 sm:col-span-2">
                     <Button type="submit" size="sm" disabled={saving}>
-                      {editingPaymentId
-                        ? t("reports.goldUpdatePayment")
-                        : t("reports.goldSavePayment")}
+                      {saving
+                        ? t("common.saving")
+                        : editingPaymentId
+                          ? t("reports.goldUpdatePayment")
+                          : t("reports.goldSavePayment")}
                     </Button>
                     <Button
                       type="button"

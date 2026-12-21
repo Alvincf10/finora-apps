@@ -14,6 +14,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney } from "@/lib/money";
 import { formatChangePct } from "@/lib/financial/change-pct";
 import { COMPOSITION_COLORS } from "@/lib/cash-flow-insights";
@@ -109,8 +110,12 @@ export default function WeeklyReviewPage() {
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<WeeklyReview | null>(null);
   const [loading, setLoading] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [applyingBudgets, setApplyingBudgets] = useState(false);
+  const { pending: sending, begin: beginSend, end: endSend } = useSubmitLock();
+  const {
+    pending: applyingBudgets,
+    begin: beginApply,
+    end: endApply,
+  } = useSubmitLock();
   const [goldOpen, setGoldOpen] = useState(false);
 
   useEffect(() => {
@@ -188,7 +193,8 @@ export default function WeeklyReviewPage() {
   }
 
   async function sendToWhatsApp() {
-    setSending(true);
+    if (sending) return;
+    if (!beginSend()) return;
     try {
       await api("/api/reports/weekly/send", {
         method: "POST",
@@ -200,7 +206,7 @@ export default function WeeklyReviewPage() {
         error instanceof Error ? error.message : t("common.failed")
       );
     } finally {
-      setSending(false);
+      endSend();
     }
   }
 
@@ -224,8 +230,9 @@ export default function WeeklyReviewPage() {
       `${t("reports.weeklyApplyConfirm")}\n\n${preview}`
     );
     if (!confirmed) return;
+    if (applyingBudgets) return;
+    if (!beginApply()) return;
 
-    setApplyingBudgets(true);
     try {
       const result = await api<{ applied: unknown[] }>(
         "/api/budgets/sync-from-weekly",
@@ -244,7 +251,7 @@ export default function WeeklyReviewPage() {
         error instanceof Error ? error.message : t("common.failed")
       );
     } finally {
-      setApplyingBudgets(false);
+      endApply();
     }
   }
 

@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -137,7 +138,7 @@ export default function WhatsAppPage() {
   const [weeklyReportEnabled, setWeeklyReportEnabled] = useState(true);
   const [fixedCostReminderEnabled, setFixedCostReminderEnabled] =
     useState(true);
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, begin, end } = useSubmitLock();
 
   const statusLabel: Record<WaSession["status"], string> = {
     connected: t("whatsapp.statusConnected"),
@@ -178,7 +179,8 @@ export default function WhatsAppPage() {
   }, [session?.finoraStatus, session?.status]);
 
   async function action(act: "start" | "stop" | "logout") {
-    setBusy(true);
+    if (busy) return;
+    if (!begin()) return;
     try {
       const wa = await api<WaSession>("/api/whatsapp", {
         method: "POST",
@@ -195,14 +197,14 @@ export default function WhatsAppPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
-    if (!session) return;
-    setBusy(true);
+    if (!session || busy) return;
+    if (!begin()) return;
     try {
       const form = e.target as HTMLFormElement;
       const fd = new FormData(form);
@@ -232,7 +234,7 @@ export default function WhatsAppPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
@@ -449,7 +451,7 @@ export default function WhatsAppPage() {
               </span>
             </label>
             <Button type="submit" disabled={busy || !session}>
-              {t("whatsapp.saveSettings")}
+              {busy ? t("common.saving") : t("whatsapp.saveSettings")}
             </Button>
           </form>
         </CardContent>

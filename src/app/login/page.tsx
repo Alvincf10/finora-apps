@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -20,25 +20,28 @@ import {
 export default function LoginPage() {
   const router = useRouter();
   const t = useT();
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, begin, end } = useSubmitLock();
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setLoading(true);
+    if (loading) return;
+    if (!begin()) return;
     const form = new FormData(e.currentTarget);
-    const result = await signIn("credentials", {
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-      redirect: false,
-    });
-    setLoading(false);
-
-    if (result?.error) {
-      toast.error(t("auth.invalidCredentials"));
-      return;
+    try {
+      const result = await signIn("credentials", {
+        email: String(form.get("email")),
+        password: String(form.get("password")),
+        redirect: false,
+      });
+      if (result?.error) {
+        toast.error(t("auth.invalidCredentials"));
+        return;
+      }
+      router.push("/dashboard");
+      router.refresh();
+    } finally {
+      end();
     }
-    router.push("/dashboard");
-    router.refresh();
   }
 
   return (

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { useI18n } from "@/components/i18n-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,19 +54,20 @@ export function AiExplainer({
   const [question, setQuestion] = useState(
     defaultQuestion ?? t("aiExplainer.defaultQuestion")
   );
-  const [loading, setLoading] = useState(false);
+  const { pending: loading, begin, end } = useSubmitLock();
   const [explanation, setExplanation] = useState<string | null>(null);
   const [model, setModel] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   async function onExplain() {
+    if (loading) return;
     const q = question.trim();
     if (!q) {
       toast.error(t("aiExplainer.questionRequired"));
       return;
     }
-    setLoading(true);
+    if (!begin()) return;
     setError(null);
     setWarnings([]);
     try {
@@ -97,7 +99,7 @@ export function AiExplainer({
       setWarnings([]);
       toast.error(message);
     } finally {
-      setLoading(false);
+      end();
     }
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   goalFilterMatch,
+  goalStatusAfterAmounts,
   projectOverallMonths,
   resolveGoalVisual,
   sortGoals,
@@ -60,5 +61,19 @@ describe("projectOverallMonths", () => {
         },
       ])
     ).toBe(12);
+  });
+});
+
+describe("goalStatusAfterAmounts", () => {
+  it("reopens a completed goal when the saved balance is edited down", () => {
+    expect(goalStatusAfterAmounts("COMPLETED", 400_000, 10_000_000)).toBe(
+      "ACTIVE"
+    );
+  });
+
+  it("marks the goal complete when the saved balance meets the target", () => {
+    expect(goalStatusAfterAmounts("ACTIVE", 10_000_000, 10_000_000)).toBe(
+      "COMPLETED"
+    );
   });
 });

@@ -872,6 +872,9 @@ export const id: Dictionary = {
     targetAmount: "Nominal target",
     targetDate: "Tanggal target",
     saved: "Terkumpul",
+    savedAmount: "Saldo terkumpul",
+    savedAmountHint:
+      "Pakai ini kalau sebagian uang yang sudah masuk ternyata terpakai. Saldo rekening tidak ikut berubah.",
     deadline: "Tanggal target",
     progress: "Progres",
     empty: "Belum ada target.",

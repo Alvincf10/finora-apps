@@ -13,7 +13,8 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import {
   budgetStatusKind,
@@ -77,19 +78,46 @@ type FilterTab = "all" | "near" | "over";
 
 export default function BudgetPage() {
   const { t, intlLocale } = useI18n();
-  const [rows, setRows] = useState<BudgetRow[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [dailySpend, setDailySpend] = useState<DailySpend[]>([]);
-  const [totals, setTotals] = useState({ budget: 0, spent: 0, remaining: 0 });
-  const [currency, setCurrency] = useState<Currency>("IDR");
+  const [budgetBoot] = useState(() =>
+    peekApiCache<BudgetResponse>("/api/weekly-budgets?offset=0")
+  );
+  const [rows, setRows] = useState<BudgetRow[]>(() => budgetBoot?.items ?? []);
+  const [categories, setCategories] = useState<Category[]>(() =>
+    (peekApiCache<Category[]>("/api/categories") ?? []).filter(
+      (c) => c.type === "EXPENSE"
+    )
+  );
+  const [dailySpend, setDailySpend] = useState<DailySpend[]>(
+    () => budgetBoot?.dailySpend ?? []
+  );
+  const [totals, setTotals] = useState(() => {
+    if (budgetBoot?.totals) return budgetBoot.totals;
+    const items = budgetBoot?.items ?? [];
+    const budget = items.reduce((sum, row) => sum + row.budgetAmount, 0);
+    const spent = items.reduce((sum, row) => sum + row.actualAmount, 0);
+    return { budget, spent, remaining: budget - spent };
+  });
+  const [currency, setCurrency] = useState<Currency>(
+    () => budgetBoot?.currency ?? "IDR"
+  );
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BudgetRow | null>(null);
   const [offset, setOffset] = useState(0);
-  const [weekLabel, setWeekLabel] = useState<string | null>(null);
-  const [weekKey, setWeekKey] = useState<string | null>(null);
+  const [weekLabel, setWeekLabel] = useState<string | null>(
+    () => budgetBoot?.label ?? null
+  );
+  const [weekKey, setWeekKey] = useState<string | null>(
+    () => budgetBoot?.weekKey ?? null
+  );
   const [formCurrency, setFormCurrency] = useState<Currency>("IDR");
-  const [syncing, setSyncing] = useState(false);
+  const { pending: creating, begin: beginCreate, end: endCreate } =
+    useSubmitLock();
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
+  const { pending: deleting, begin: beginDelete, end: endDelete } =
+    useSubmitLock();
+  const { pending: syncing, begin: beginSync, end: endSync } = useSubmitLock();
   const [filter, setFilter] = useState<FilterTab>("all");
 
   async function load(options?: { autoSyncMissing?: boolean }) {
@@ -150,8 +178,10 @@ export default function BudgetPage() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (creating) return;
     const form = new FormData(e.currentTarget);
     const cur = String(form.get("currency")) as Currency;
+    if (!beginCreate()) return;
     try {
       await api("/api/weekly-budgets", {
         method: "POST",
@@ -168,13 +198,17 @@ export default function BudgetPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endCreate();
     }
   }
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>, row: BudgetRow) {
     e.preventDefault();
+    if (savingEdit) return;
     const form = new FormData(e.currentTarget);
     const cur = String(form.get("currency") ?? row.currency) as Currency;
+    if (!beginEdit()) return;
     try {
       await api(`/api/weekly-budgets/${row.id}`, {
         method: "PATCH",
@@ -189,11 +223,14 @@ export default function BudgetPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endEdit();
     }
   }
 
   async function onDelete() {
-    if (!deleteTarget) return;
+    if (!deleteTarget || deleting) return;
+    if (!beginDelete()) return;
     try {
       await api(`/api/weekly-budgets/${deleteTarget.id}`, { method: "DELETE" });
       toast.success(t("budget.deleted"));
@@ -201,11 +238,14 @@ export default function BudgetPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endDelete();
     }
   }
 
   async function syncFromWeekly() {
-    setSyncing(true);
+    if (syncing) return;
+    if (!beginSync()) return;
     try {
       const adviceOffset = offset === 0 ? -1 : offset - 1;
       const result = await api<SyncResponse>("/api/budgets/sync-from-weekly", {
@@ -225,7 +265,7 @@ export default function BudgetPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSyncing(false);
+      endSync();
     }
   }
 
@@ -373,8 +413,12 @@ export default function BudgetPage() {
                     </select>
                   </div>
                 </div>
-                <Button type="submit" className="w-full rounded-full">
-                  {t("common.save")}
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={creating}
+                >
+                  {creating ? t("common.saving") : t("common.save")}
                 </Button>
               </form>
             </DialogContent>
@@ -720,8 +764,12 @@ export default function BudgetPage() {
                               </select>
                             </div>
                           </div>
-                          <Button type="submit" className="w-full rounded-full">
-                            {t("common.save")}
+                          <Button
+                            type="submit"
+                            className="w-full rounded-full"
+                            disabled={savingEdit}
+                          >
+                            {savingEdit ? t("common.saving") : t("common.save")}
                           </Button>
                         </form>
                       </DialogContent>
@@ -798,9 +846,10 @@ export default function BudgetPage() {
             <Button
               type="button"
               variant="destructive"
+              disabled={deleting}
               onClick={() => void onDelete()}
             >
-              {t("common.delete")}
+              {deleting ? t("common.saving") : t("common.delete")}
             </Button>
           </div>
         </DialogContent>

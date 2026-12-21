@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -14,7 +21,8 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import type { Currency } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -216,6 +224,150 @@ function resolvePeriodRange(preset: Exclude<PeriodPreset, "custom">, paydayDay: 
   };
 }
 
+function readCachedTransactionBoot(accountId: string) {
+  const accounts = peekApiCache<Account[]>("/api/accounts");
+  const categories = peekApiCache<Category[]>("/api/categories");
+  const settings = peekApiCache<{ paydayDay?: number }>("/api/settings");
+  if (!accounts || !categories || !settings) return null;
+  const paydayDay = settings.paydayDay ?? 25;
+  const range = resolvePeriodRange("current", paydayDay);
+  const list = peekApiCache<TxListResponse>(
+    `/api/transactions?${listParams({
+      q: "",
+      type: "",
+      accountId,
+      categoryId: "",
+      from: range.from,
+      to: range.to,
+      skip: 0,
+    })}`
+  );
+  if (!list) return null;
+  return {
+    accounts: accounts.filter((a) => a.isActive),
+    categories,
+    paydayDay,
+    range,
+    list,
+    accountId,
+  };
+}
+
+function TxRowMenu({
+  open,
+  canEdit,
+  onToggle,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  open: boolean;
+  canEdit: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useI18n();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    const place = () => {
+      const rect = buttonRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const menuHeight = menuRef.current?.offsetHeight ?? 88;
+      const menuWidth = menuRef.current?.offsetWidth ?? 136;
+      const below = rect.bottom + 4;
+      const top =
+        below + menuHeight > window.innerHeight - 8
+          ? Math.max(8, rect.top - menuHeight - 4)
+          : below;
+      const left = Math.min(
+        window.innerWidth - menuWidth - 8,
+        Math.max(8, rect.right - menuWidth)
+      );
+      setPos((prev) =>
+        prev && prev.top === top && prev.left === left ? prev : { top, left }
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [open, pos]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        buttonRef.current?.contains(target) ||
+        menuRef.current?.contains(target)
+      ) {
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open, onClose]);
+
+  return (
+    <div className="relative shrink-0">
+      <Button
+        ref={buttonRef}
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="size-9 rounded-full"
+        onClick={onToggle}
+        aria-label={t("common.more")}
+        aria-expanded={open}
+      >
+        <MoreHorizontal className="size-4" />
+      </Button>
+      {open && pos
+        ? createPortal(
+            <div
+              ref={menuRef}
+              className="fixed z-[80] min-w-[8.5rem] overflow-hidden rounded-xl border border-border bg-[#0f1915] py-1 shadow-xl"
+              style={{ top: pos.top, left: pos.left }}
+            >
+              {canEdit ? (
+                <button
+                  type="button"
+                  className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/40"
+                  onClick={onEdit}
+                >
+                  <Pencil className="size-3.5" />
+                  {t("common.edit")}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-destructive hover:bg-muted/40"
+                onClick={onDelete}
+              >
+                <Trash2 className="size-3.5" />
+                {t("common.delete")}
+              </button>
+            </div>,
+            document.body
+          )
+        : null}
+    </div>
+  );
+}
+
 function amountClass(type: string) {
   if (type === "INCOME") return "text-primary";
   if (type === "EXPENSE") return "text-destructive";
@@ -245,24 +397,33 @@ function TypeIcon({ type }: { type: string }) {
 export default function TransactionsPage() {
   const { t, intlLocale } = useI18n();
   const searchParams = useSearchParams();
-  const [txs, setTxs] = useState<Tx[]>([]);
-  const [total, setTotal] = useState(0);
-  const [summary, setSummary] = useState<TxSummary | null>(null);
-  const [hasMore, setHasMore] = useState(false);
+  const [boot] = useState(() =>
+    readCachedTransactionBoot(searchParams.get("accountId") ?? "")
+  );
+  const [txs, setTxs] = useState<Tx[]>(() => boot?.list.items ?? []);
+  const [total, setTotal] = useState(() => boot?.list.total ?? 0);
+  const [summary, setSummary] = useState<TxSummary | null>(
+    () => boot?.list.summary ?? null
+  );
+  const [hasMore, setHasMore] = useState(() => boot?.list.hasMore ?? false);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => boot?.accounts ?? []
+  );
+  const [categories, setCategories] = useState<Category[]>(
+    () => boot?.categories ?? []
+  );
 
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
-  const [accountId, setAccountId] = useState("");
+  const [accountId, setAccountId] = useState(() => boot?.accountId ?? "");
   const [categoryId, setCategoryId] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [from, setFrom] = useState(() => boot?.range.from ?? "");
+  const [to, setTo] = useState(() => boot?.range.to ?? "");
   const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("current");
-  const [periodLabel, setPeriodLabel] = useState("");
-  const [paydayDay, setPaydayDay] = useState(25);
+  const [periodLabel, setPeriodLabel] = useState(() => boot?.range.label ?? "");
+  const [paydayDay, setPaydayDay] = useState(() => boot?.paydayDay ?? 25);
   const [menuTxId, setMenuTxId] = useState<string | null>(null);
 
   const [open, setOpen] = useState(false);
@@ -279,16 +440,20 @@ export default function TransactionsPage() {
   const [editAmountMajor, setEditAmountMajor] = useState(0);
   const [editDate, setEditDate] = useState("");
   const [editDescription, setEditDescription] = useState("");
-  const [savingEdit, setSavingEdit] = useState(false);
+  const { pending: savingCreate, begin: beginCreate, end: endCreate } =
+    useSubmitLock();
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
   const [deleteTarget, setDeleteTarget] = useState<Tx | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const { pending: deleting, begin: beginDelete, end: endDelete } =
+    useSubmitLock();
 
   const money = (amount: number, currency: Currency = "IDR") =>
     formatMoney(amount, currency, intlLocale);
 
   useEffect(() => {
     void (async () => {
-      setLoading(true);
+      if (!boot) setLoading(true);
       try {
         const [accountList, categoryList, settings] = await Promise.all([
           api<Account[]>("/api/accounts"),
@@ -449,7 +614,7 @@ export default function TransactionsPage() {
     }>
   ) {
     if (append) setLoadingMore(true);
-    else setLoading(true);
+    else if (txs.length === 0) setLoading(true);
     try {
       const data = await api<TxListResponse>(
         `/api/transactions?${listParams({
@@ -526,6 +691,7 @@ export default function TransactionsPage() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (savingCreate) return;
     if (formCcGuard?.blocked) {
       toast.error(
         formCcGuard.headroom <= 0
@@ -545,6 +711,7 @@ export default function TransactionsPage() {
       toast.error(t("transactions.selectAccountFirst"));
       return;
     }
+    if (!beginCreate()) return;
 
     try {
       const created = await api<{
@@ -591,6 +758,8 @@ export default function TransactionsPage() {
       toast.error(
         error instanceof Error ? error.message : t("common.failed")
       );
+    } finally {
+      endCreate();
     }
   }
 
@@ -612,7 +781,7 @@ export default function TransactionsPage() {
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!editing) return;
+    if (!editing || savingEdit) return;
     if (editCcGuard?.blocked) {
       toast.error(
         editCcGuard.headroom <= 0
@@ -627,7 +796,7 @@ export default function TransactionsPage() {
       toast.error(t("transactions.selectAccountFirst"));
       return;
     }
-    setSavingEdit(true);
+    if (!beginEdit()) return;
     try {
       await api(`/api/transactions/${editing._id}`, {
         method: "PATCH",
@@ -648,13 +817,13 @@ export default function TransactionsPage() {
         error instanceof Error ? error.message : t("common.failed")
       );
     } finally {
-      setSavingEdit(false);
+      endEdit();
     }
   }
 
   async function confirmDelete() {
     if (!deleteTarget || deleting) return;
-    setDeleting(true);
+    if (!beginDelete()) return;
     try {
       await api(`/api/transactions/${deleteTarget._id}`, { method: "DELETE" });
       toast.success(t("transactions.deleted"));
@@ -665,7 +834,7 @@ export default function TransactionsPage() {
         error instanceof Error ? error.message : t("common.failed")
       );
     } finally {
-      setDeleting(false);
+      endDelete();
     }
   }
 
@@ -697,6 +866,7 @@ export default function TransactionsPage() {
           <Dialog
             open={open}
             onOpenChange={(v) => {
+              if (!v && savingCreate) return;
               setOpen(v);
               if (!v) return;
               resetFormDefaults();
@@ -904,15 +1074,18 @@ export default function TransactionsPage() {
                     variant="outline"
                     className="rounded-full"
                     onClick={() => setOpen(false)}
+                    disabled={savingCreate}
                   >
                     {t("common.cancel")}
                   </Button>
                   <Button
                     type="submit"
                     className="rounded-full"
-                    disabled={Boolean(formCcGuard?.blocked)}
+                    disabled={savingCreate || Boolean(formCcGuard?.blocked)}
                   >
-                    {t("transactions.saveTransaction")}
+                    {savingCreate
+                      ? t("common.saving")
+                      : t("transactions.saveTransaction")}
                   </Button>
                 </DialogFooter>
               </form>
@@ -928,7 +1101,7 @@ export default function TransactionsPage() {
             {t("transactions.kpiIncome")}
           </p>
           <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
-            {money(summary?.income ?? 0)}
+            {summary ? money(summary.income) : loading ? "—" : money(0)}
           </p>
           <p
             className={cn(
@@ -948,7 +1121,7 @@ export default function TransactionsPage() {
             {t("transactions.kpiExpense")}
           </p>
           <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
-            {money(summary?.expense ?? 0)}
+            {summary ? money(summary.expense) : loading ? "—" : money(0)}
           </p>
           <p
             className={cn(
@@ -968,7 +1141,7 @@ export default function TransactionsPage() {
             {t("transactions.kpiTransfer")}
           </p>
           <p className="mt-1 text-lg font-semibold tabular-money tracking-tight md:text-2xl">
-            {money(summary?.transfer ?? 0)}
+            {summary ? money(summary.transfer) : loading ? "—" : money(0)}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {t("transactions.transferCount", {
@@ -981,7 +1154,7 @@ export default function TransactionsPage() {
             {t("transactions.kpiCount")}
           </p>
           <p className="mt-1 text-lg font-semibold tabular-nums tracking-tight md:text-2xl">
-            {summary?.count ?? total}
+            {summary?.count ?? (loading && total === 0 ? "—" : total)}
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
             {periodLabel || "—"}
@@ -1194,47 +1367,21 @@ export default function TransactionsPage() {
                         {amountPrefix(tx.type)}
                         {money(tx.amount, tx.currency)}
                       </p>
-                      <div className="relative shrink-0">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          className="size-9 rounded-full"
-                          onClick={() =>
-                            setMenuTxId((id) =>
-                              id === tx._id ? null : tx._id
-                            )
-                          }
-                          aria-label={t("common.more")}
-                        >
-                          <MoreHorizontal className="size-4" />
-                        </Button>
-                        {menuTxId === tx._id ? (
-                          <div className="absolute right-0 z-20 mt-1 min-w-[8.5rem] overflow-hidden rounded-xl border border-border bg-[#0f1915] py-1 shadow-xl">
-                            {tx.type !== "TRANSFER" ? (
-                              <button
-                                type="button"
-                                className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/40"
-                                onClick={() => openEdit(tx)}
-                              >
-                                <Pencil className="size-3.5" />
-                                {t("common.edit")}
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-destructive hover:bg-muted/40"
-                              onClick={() => {
-                                setMenuTxId(null);
-                                setDeleteTarget(tx);
-                              }}
-                            >
-                              <Trash2 className="size-3.5" />
-                              {t("common.delete")}
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
+                      <TxRowMenu
+                        open={menuTxId === tx._id}
+                        canEdit={tx.type !== "TRANSFER"}
+                        onToggle={() =>
+                          setMenuTxId((id) =>
+                            id === tx._id ? null : tx._id
+                          )
+                        }
+                        onClose={() => setMenuTxId(null)}
+                        onEdit={() => openEdit(tx)}
+                        onDelete={() => {
+                          setMenuTxId(null);
+                          setDeleteTarget(tx);
+                        }}
+                      />
                     </li>
                   );
                 })}
@@ -1266,6 +1413,7 @@ export default function TransactionsPage() {
       <Dialog
         open={editOpen}
         onOpenChange={(v) => {
+          if (!v && savingEdit) return;
           setEditOpen(v);
           if (!v) setEditing(null);
         }}

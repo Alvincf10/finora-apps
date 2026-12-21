@@ -15,7 +15,8 @@ import {
   Wallet,
   CreditCard as CreditCardIcon,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import type { Currency } from "@/types";
 import { useI18n } from "@/components/i18n-provider";
@@ -64,7 +65,9 @@ function isCreditCard(type: string) {
 
 export default function AccountsPage() {
   const { t, intlLocale } = useI18n();
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>(
+    () => peekApiCache<Account[]>("/api/accounts") ?? []
+  );
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [formCurrency, setFormCurrency] = useState<Currency>("IDR");
@@ -74,6 +77,12 @@ export default function AccountsPage() {
   const [sort, setSort] = useState<AccountSort>("name-asc");
   const [menuId, setMenuId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  const { pending: creating, begin: beginCreate, end: endCreate } =
+    useSubmitLock();
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
+  const { pending: mutating, begin: beginMutate, end: endMutate } =
+    useSubmitLock();
 
   const editing = accounts.find((a) => a._id === editOpen) ?? null;
 
@@ -118,10 +127,12 @@ export default function AccountsPage() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (creating) return;
     const form = new FormData(e.currentTarget);
     const currency = String(form.get("currency")) as Currency;
     const type = String(form.get("type"));
     const cc = isCreditCard(type);
+    if (!beginCreate()) return;
     try {
       await api("/api/accounts", {
         method: "POST",
@@ -156,14 +167,18 @@ export default function AccountsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endCreate();
     }
   }
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>, account: Account) {
     e.preventDefault();
+    if (savingEdit) return;
     const form = new FormData(e.currentTarget);
     const type = String(form.get("type"));
     const cc = isCreditCard(type);
+    if (!beginEdit()) return;
     try {
       await api(`/api/accounts/${account._id}`, {
         method: "PATCH",
@@ -201,23 +216,31 @@ export default function AccountsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endEdit();
     }
   }
 
   async function archive(id: string) {
+    if (mutating) return;
     if (!window.confirm(t("accounts.archiveConfirm"))) return;
     setMenuId(null);
+    if (!beginMutate()) return;
     try {
       await api(`/api/accounts/${id}`, { method: "DELETE" });
       toast.success(t("accounts.archivedToast"));
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endMutate();
     }
   }
 
   async function restore(id: string) {
+    if (mutating) return;
     setMenuId(null);
+    if (!beginMutate()) return;
     try {
       await api(`/api/accounts/${id}`, {
         method: "PATCH",
@@ -227,6 +250,8 @@ export default function AccountsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endMutate();
     }
   }
 
@@ -395,8 +420,12 @@ export default function AccountsPage() {
                   </label>
                 </div>
               ) : null}
-              <Button type="submit" className="w-full rounded-full">
-                {t("common.create")}
+              <Button
+                type="submit"
+                className="w-full rounded-full"
+                disabled={creating}
+              >
+                {creating ? t("common.saving") : t("common.create")}
               </Button>
             </form>
           </DialogContent>
@@ -661,7 +690,8 @@ export default function AccountsPage() {
                         {a.isActive ? (
                           <button
                             type="button"
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-destructive hover:bg-muted/40"
+                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-destructive hover:bg-muted/40 disabled:pointer-events-none disabled:opacity-50"
+                            disabled={mutating}
                             onClick={() => void archive(a._id)}
                           >
                             {t("accounts.archive")}
@@ -669,7 +699,8 @@ export default function AccountsPage() {
                         ) : (
                           <button
                             type="button"
-                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/40"
+                            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/40 disabled:pointer-events-none disabled:opacity-50"
+                            disabled={mutating}
                             onClick={() => void restore(a._id)}
                           >
                             {t("accounts.restore")}
@@ -801,8 +832,12 @@ export default function AccountsPage() {
                     </label>
                   </div>
                 ) : null}
-                <Button type="submit" className="w-full rounded-full">
-                  {t("common.save")}
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? t("common.saving") : t("common.save")}
                 </Button>
               </form>
             </>

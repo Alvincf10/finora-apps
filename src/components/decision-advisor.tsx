@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import {
   DECISION_PREFERENCE_LABELS,
   DECISION_PREFERENCES,
@@ -28,7 +29,8 @@ type Props = {
 export function DecisionAdvisor({ year, month, className }: Props) {
   const { t, locale } = useI18n();
   const [preference, setPreference] = useState<DecisionPreference>("UNSET");
-  const [savingPref, setSavingPref] = useState(false);
+  const { pending: savingPref, begin: beginPref, end: endPref } =
+    useSubmitLock();
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const prefLang = locale === "en" ? "en" : "id";
 
@@ -59,8 +61,9 @@ export function DecisionAdvisor({ year, month, className }: Props) {
   }
 
   async function onPreferenceChange(next: DecisionPreference) {
+    if (savingPref) return;
+    if (!beginPref()) return;
     setPreference(next);
-    setSavingPref(true);
     try {
       await api("/api/settings", {
         method: "PATCH",
@@ -72,7 +75,7 @@ export function DecisionAdvisor({ year, month, className }: Props) {
         err instanceof Error ? err.message : t("common.failed")
       );
     } finally {
-      setSavingPref(false);
+      endPref();
     }
   }
 

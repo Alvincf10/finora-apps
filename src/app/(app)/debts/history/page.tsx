@@ -17,6 +17,7 @@ import {
   Search,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import {
   groupDebtHistoryByMonth,
   sumPaymentHistoryMonthTotals,
@@ -92,6 +93,8 @@ export default function DebtHistoryPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<HistoryPayment | null>(null);
   const [editDebt, setEditDebt] = useState<ClosedDebt | null>(null);
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
 
   const money = (amount: number, currency: Currency) =>
     formatMoney(amount, currency, intlLocale);
@@ -171,7 +174,9 @@ export default function DebtHistoryPage() {
     debt: ClosedDebt
   ) {
     e.preventDefault();
+    if (savingEdit) return;
     const form = new FormData(e.currentTarget);
+    if (!beginEdit()) return;
     try {
       await api(`/api/debts/${debt._id}`, {
         method: "PATCH",
@@ -185,6 +190,8 @@ export default function DebtHistoryPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endEdit();
     }
   }
 
@@ -670,8 +677,12 @@ export default function DebtHistoryPage() {
                     </option>
                   </select>
                 </div>
-                <Button type="submit" className="w-full rounded-full">
-                  {t("debts.saveChanges")}
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={savingEdit}
+                >
+                  {savingEdit ? t("common.saving") : t("debts.saveChanges")}
                 </Button>
               </form>
             </>

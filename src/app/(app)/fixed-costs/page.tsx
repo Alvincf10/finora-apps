@@ -10,7 +10,8 @@ import {
   LayoutList,
   Plus,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import {
   billDueStatus,
@@ -114,13 +115,25 @@ function BrandMark({
 
 export default function FixedCostsPage() {
   const { t, intlLocale } = useI18n();
-  const [items, setItems] = useState<FixedCost[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [items, setItems] = useState<FixedCost[]>(
+    () => peekApiCache<FixedCost[]>("/api/fixed-costs") ?? []
+  );
+  const [accounts, setAccounts] = useState<Account[]>(() =>
+    (peekApiCache<Account[]>("/api/accounts") ?? []).filter(
+      (a) => a.isActive && ["BANK", "CASH", "E_WALLET"].includes(a.type)
+    )
+  );
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState<string | null>(null);
   const [payOpen, setPayOpen] = useState<string | null>(null);
   const [sourceOpen, setSourceOpen] = useState<string | null>(null);
-  const [paying, setPaying] = useState(false);
+  const { pending: paying, begin: beginPay, end: endPay } = useSubmitLock();
+  const { pending: creating, begin: beginCreate, end: endCreate } =
+    useSubmitLock();
+  const { pending: savingEdit, begin: beginEdit, end: endEdit } =
+    useSubmitLock();
+  const { pending: deleting, begin: beginDelete, end: endDelete } =
+    useSubmitLock();
   const [formCurrency, setFormCurrency] = useState<Currency>("IDR");
   const [showSummary, setShowSummary] = useState(false);
   const [view, setView] = useState<"calendar" | "list">("calendar");
@@ -149,8 +162,10 @@ export default function FixedCostsPage() {
 
   async function onCreate(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (creating) return;
     const form = new FormData(e.currentTarget);
     const currency = String(form.get("currency")) as Currency;
+    if (!beginCreate()) return;
     try {
       await api("/api/fixed-costs", {
         method: "POST",
@@ -167,12 +182,16 @@ export default function FixedCostsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endCreate();
     }
   }
 
   async function onEdit(e: React.FormEvent<HTMLFormElement>, item: FixedCost) {
     e.preventDefault();
+    if (savingEdit) return;
     const form = new FormData(e.currentTarget);
+    if (!beginEdit()) return;
     try {
       await api(`/api/fixed-costs/${item._id}`, {
         method: "PATCH",
@@ -189,21 +208,28 @@ export default function FixedCostsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endEdit();
     }
   }
 
   async function onDelete(id: string) {
+    if (deleting) return;
+    if (!beginDelete()) return;
     try {
       await api(`/api/fixed-costs/${id}`, { method: "DELETE" });
       toast.success(t("common.deleted"));
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endDelete();
     }
   }
 
   async function onPay(e: React.FormEvent<HTMLFormElement>, item: FixedCost) {
     e.preventDefault();
+    if (paying) return;
     const form = new FormData(e.currentTarget);
     const accountId = String(form.get("accountId") || "");
     if (!accountId) {
@@ -211,7 +237,7 @@ export default function FixedCostsPage() {
       return;
     }
     const account = accounts.find((a) => a._id === accountId);
-    setPaying(true);
+    if (!beginPay()) return;
     try {
       const result = await api<{
         alreadyPaidThisCycle?: boolean;
@@ -245,7 +271,7 @@ export default function FixedCostsPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setPaying(false);
+      endPay();
     }
   }
 
@@ -254,6 +280,7 @@ export default function FixedCostsPage() {
     item: FixedCost
   ) {
     e.preventDefault();
+    if (paying) return;
     const form = new FormData(e.currentTarget);
     const accountId = String(form.get("accountId") || "");
     if (!accountId) {
@@ -261,7 +288,7 @@ export default function FixedCostsPage() {
       return;
     }
     const account = accounts.find((a) => a._id === accountId);
-    setPaying(true);
+    if (!beginPay()) return;
     try {
       const result = await api<{ fundingBalance?: number }>(
         `/api/fixed-costs/${item._id}/pay`,
@@ -285,7 +312,7 @@ export default function FixedCostsPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setPaying(false);
+      endPay();
     }
   }
 
@@ -468,7 +495,9 @@ export default function FixedCostsPage() {
                         className="w-full rounded-full"
                         disabled={paying}
                       >
-                        {t("fixedCosts.changeSource")}
+                        {paying
+                          ? t("common.saving")
+                          : t("fixedCosts.changeSource")}
                       </Button>
                     </form>
                   </DialogContent>
@@ -563,7 +592,7 @@ export default function FixedCostsPage() {
                         className="w-full rounded-full"
                         disabled={paying}
                       >
-                        {t("fixedCosts.pay")}
+                        {paying ? t("common.saving") : t("fixedCosts.pay")}
                       </Button>
                     </form>
                   </DialogContent>
@@ -640,8 +669,14 @@ export default function FixedCostsPage() {
                       <Label>{t("common.notes")}</Label>
                       <Input name="notes" defaultValue={item.notes ?? ""} />
                     </div>
-                    <Button type="submit" className="w-full rounded-full">
-                      {t("common.saveChanges")}
+                    <Button
+                      type="submit"
+                      className="w-full rounded-full"
+                      disabled={savingEdit}
+                    >
+                      {savingEdit
+                        ? t("common.saving")
+                        : t("common.saveChanges")}
                     </Button>
                   </form>
                 </DialogContent>
@@ -651,9 +686,10 @@ export default function FixedCostsPage() {
                 size="sm"
                 variant="secondary"
                 className="h-8 rounded-full border-0 bg-black/25 text-white hover:bg-black/40"
+                disabled={deleting}
                 onClick={() => onDelete(item._id)}
               >
-                {t("common.delete")}
+                {deleting ? t("common.saving") : t("common.delete")}
               </Button>
             </div>
 
@@ -778,8 +814,12 @@ export default function FixedCostsPage() {
                   <Label>{t("common.notes")}</Label>
                   <Input name="notes" placeholder={t("common.optional")} />
                 </div>
-                <Button type="submit" className="w-full rounded-full">
-                  {t("common.create")}
+                <Button
+                  type="submit"
+                  className="w-full rounded-full"
+                  disabled={creating}
+                >
+                  {creating ? t("common.saving") : t("common.create")}
                 </Button>
               </form>
             </DialogContent>

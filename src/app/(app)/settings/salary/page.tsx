@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney, fromMinorUnits, toMinorUnits } from "@/lib/money";
 import type { Currency } from "@/types";
 import { useI18n } from "@/components/i18n-provider";
@@ -21,7 +22,7 @@ export default function SettingsSalaryPage() {
   const { t, intlLocale } = useI18n();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [salaryMajor, setSalaryMajor] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, begin, end } = useSubmitLock();
 
   useEffect(() => {
     api<Settings>("/api/settings")
@@ -40,12 +41,12 @@ export default function SettingsSalaryPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!settings) return;
+    if (!settings || saving) return;
     if (!salaryMajor || salaryMajor <= 0) {
       toast.error(t("settings.salaryRequired"));
       return;
     }
-    setSaving(true);
+    if (!begin()) return;
     try {
       const monthlySalary = toMinorUnits(salaryMajor, settings.baseCurrency);
       const updated = await api<Settings>("/api/settings", {
@@ -72,7 +73,7 @@ export default function SettingsSalaryPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 

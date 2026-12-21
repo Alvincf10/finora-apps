@@ -2,6 +2,10 @@
 
 import useSWR, { mutate, preload, type SWRConfiguration } from "swr";
 import { api } from "@/lib/client-api";
+import {
+  getPayCycleBounds,
+  toDateInputValue,
+} from "@/lib/financial/pay-cycle-bounds";
 
 const defaultConfig: SWRConfiguration = {
   revalidateOnFocus: false,
@@ -40,4 +44,24 @@ export function prefetchPrimaryTabs() {
   void prefetchApi("/api/dashboard?scope=core");
   void prefetchApi("/api/action-center");
   void prefetchApi("/api/transactions?limit=50&skip=0");
+  void api("/api/accounts");
+  void api("/api/categories");
+  void api("/api/goals");
+  void api("/api/debts");
+  void api("/api/debts/simulate");
+  void api("/api/payday-allocation");
+  void api("/api/insights");
+  void api<{ paydayDay?: number }>("/api/settings")
+    .then((settings) => {
+      const paydayDay = settings.paydayDay ?? 25;
+      const cycle = getPayCycleBounds(paydayDay);
+      const params = new URLSearchParams({
+        from: toDateInputValue(cycle.start),
+        to: toDateInputValue(cycle.end),
+        limit: "50",
+        skip: "0",
+      });
+      return api(`/api/transactions?${params.toString()}`);
+    })
+    .catch(() => undefined);
 }

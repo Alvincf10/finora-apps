@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import type { Currency } from "@/types";
 import { getPayCycleBounds } from "@/lib/financial/pay-cycle-bounds";
 import { useI18n } from "@/components/i18n-provider";
@@ -21,7 +22,7 @@ export default function SettingsPayPeriodPage() {
   const { t } = useI18n();
   const [settings, setSettings] = useState<Settings | null>(null);
   const [paydayDay, setPaydayDay] = useState(25);
-  const [saving, setSaving] = useState(false);
+  const { pending: saving, begin, end } = useSubmitLock();
 
   useEffect(() => {
     api<Settings>("/api/settings")
@@ -44,7 +45,8 @@ export default function SettingsPayPeriodPage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
+    if (saving) return;
+    if (!begin()) return;
     try {
       const updated = await api<Settings>("/api/settings", {
         method: "PATCH",
@@ -56,7 +58,7 @@ export default function SettingsPayPeriodPage() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setSaving(false);
+      end();
     }
   }
 

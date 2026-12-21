@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import {
   clearDismissedAlerts,
   dismissAlert,
@@ -69,6 +70,8 @@ export default function AlertsPage() {
     null
   );
   const [loading, setLoading] = useState(false);
+  const { pending: updatingRec, begin: beginRec, end: endRec } =
+    useSubmitLock();
 
   const load = useCallback(
     async (refresh = false) => {
@@ -107,6 +110,8 @@ export default function AlertsPage() {
     id: string,
     status: "ACCEPTED" | "DISMISSED" | "VIEWED"
   ) {
+    if (updatingRec) return;
+    if (!beginRec()) return;
     try {
       await api("/api/action-center", {
         method: "PATCH",
@@ -115,6 +120,8 @@ export default function AlertsPage() {
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : t("common.failed"));
+    } finally {
+      endRec();
     }
   }
 
@@ -234,6 +241,7 @@ export default function AlertsPage() {
                     <Button
                       size="sm"
                       variant="secondary"
+                      disabled={updatingRec}
                       onClick={() => void onRecStatus(item.id, "ACCEPTED")}
                     >
                       {t("alerts.accept")}
@@ -241,6 +249,7 @@ export default function AlertsPage() {
                     <Button
                       size="sm"
                       variant="ghost"
+                      disabled={updatingRec}
                       onClick={() => void onRecStatus(item.id, "DISMISSED")}
                     >
                       {t("alerts.dismiss")}

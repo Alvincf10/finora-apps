@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/client-api";
+import { api, peekApiCache } from "@/lib/client-api";
+import { useSubmitLock } from "@/lib/use-submit-lock";
 import { formatMoney } from "@/lib/money";
 import type { Currency } from "@/types";
 import { useI18n } from "@/components/i18n-provider";
@@ -256,11 +257,13 @@ function EvidenceList({
 function InsightCard({
   item,
   emphasize,
+  busy,
   onAccept,
   onDismiss,
 }: {
   item: Insight;
   emphasize?: boolean;
+  busy?: boolean;
   onAccept: () => void;
   onDismiss: () => void;
 }) {
@@ -333,6 +336,7 @@ function InsightCard({
             size="sm"
             variant="secondary"
             className="rounded-full"
+            disabled={busy}
             onClick={onAccept}
           >
             {t("insights.accept")}
@@ -341,6 +345,7 @@ function InsightCard({
             size="sm"
             variant="ghost"
             className="rounded-full"
+            disabled={busy}
             onClick={onDismiss}
           >
             {t("insights.dismiss")}
@@ -359,11 +364,12 @@ function LadderPanel({
   onRefresh: () => Promise<void>;
 }) {
   const { t } = useI18n();
-  const [busy, setBusy] = useState(false);
+  const { pending: busy, begin, end } = useSubmitLock();
   const current = ladder.steps.find((s) => isLadderFocus(s.status));
 
   async function ensureStarter() {
-    setBusy(true);
+    if (busy) return;
+    if (!begin()) return;
     try {
       await api("/api/roadmap/ensure-starter", { method: "POST" });
       toast.success("Goal tabungan dasar siap");
@@ -371,14 +377,15 @@ function LadderPanel({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
 
   async function setEducationApplicability(
     value: "APPLICABLE" | "NOT_APPLICABLE" | "UNSET"
   ) {
-    setBusy(true);
+    if (busy) return;
+    if (!begin()) return;
     try {
       await api("/api/settings", {
         method: "PATCH",
@@ -388,7 +395,7 @@ function LadderPanel({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
     } finally {
-      setBusy(false);
+      end();
     }
   }
   const progressPct =
@@ -686,15 +693,30 @@ function LadderPanel({
 
 export default function InsightsPage() {
   const { t, intlLocale } = useI18n();
-  const [year, setYear] = useState<number | null>(null);
-  const [month, setMonth] = useState<number | null>(null);
-  const [cycleLabel, setCycleLabel] = useState<string | null>(null);
-  const [items, setItems] = useState<Insight[]>([]);
-  const [ladder, setLadder] = useState<WealthLadder | null>(null);
+  const [insightsBoot] = useState(() =>
+    peekApiCache<InsightsPayload>("/api/insights")
+  );
+  const [year, setYear] = useState<number | null>(
+    () => insightsBoot?.period?.year ?? null
+  );
+  const [month, setMonth] = useState<number | null>(
+    () => insightsBoot?.period?.month ?? null
+  );
+  const [cycleLabel, setCycleLabel] = useState<string | null>(
+    () => insightsBoot?.cycleLabel ?? null
+  );
+  const [items, setItems] = useState<Insight[]>(
+    () => insightsBoot?.insights ?? []
+  );
+  const [ladder, setLadder] = useState<WealthLadder | null>(
+    () => insightsBoot?.ladder ?? null
+  );
   const [loading, setLoading] = useState(false);
+  const { pending: updatingStatus, begin: beginStatus, end: endStatus } =
+    useSubmitLock();
 
   async function load(refresh = false) {
-    setLoading(true);
+    if (items.length === 0 && !ladder) setLoading(true);
     try {
       const params = new URLSearchParams();
       if (year != null && month != null) {
@@ -726,6 +748,8 @@ export default function InsightsPage() {
   }, [year, month]);
 
   async function setStatus(id: string, status: "VIEWED" | "ACCEPTED" | "DISMISSED") {
+    if (updatingStatus) return;
+    if (!beginStatus()) return;
     try {
       await api("/api/insights", {
         method: "PATCH",
@@ -734,6 +758,8 @@ export default function InsightsPage() {
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failed"));
+    } finally {
+      endStatus();
     }
   }
 
@@ -909,6 +935,7 @@ export default function InsightsPage() {
                     key={item._id}
                     item={item}
                     emphasize={item.priority === "HIGH"}
+                    busy={updatingStatus}
                     onAccept={() => setStatus(item._id, "ACCEPTED")}
                     onDismiss={() => setStatus(item._id, "DISMISSED")}
                   />
@@ -933,6 +960,7 @@ export default function InsightsPage() {
                     <InsightCard
                       key={item._id}
                       item={item}
+                      busy={updatingStatus}
                       onAccept={() => setStatus(item._id, "ACCEPTED")}
                       onDismiss={() => setStatus(item._id, "DISMISSED")}
                     />

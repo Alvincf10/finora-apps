@@ -1,5 +1,6 @@
 import { ok, handleError } from "@/lib/api";
 import { requireUser } from "@/lib/session";
+import { goalStatusAfterAmounts } from "@/lib/goal-ui";
 import { contributeGoalSchema, createGoalSchema } from "@/lib/validations";
 import { sessionOption, withTransaction } from "@/lib/with-transaction";
 import { SavingsGoal } from "@/models/SavingsGoal";
@@ -23,20 +24,16 @@ export async function PATCH(request: Request, { params }: Params) {
     if (input.name !== undefined) goal.name = input.name;
     if (input.targetAmount !== undefined) {
       goal.targetAmount = input.targetAmount;
-      if (
-        goal.status === "ACTIVE" &&
-        goal.currentAmount >= goal.targetAmount
-      ) {
-        goal.status = "COMPLETED";
-      } else if (
-        goal.status === "COMPLETED" &&
-        goal.currentAmount < goal.targetAmount
-      ) {
-        goal.status = "ACTIVE";
-      }
     }
     if (input.currentAmount !== undefined) {
       goal.currentAmount = input.currentAmount;
+    }
+    if (input.targetAmount !== undefined || input.currentAmount !== undefined) {
+      goal.status = goalStatusAfterAmounts(
+        goal.status,
+        goal.currentAmount,
+        goal.targetAmount
+      );
     }
     if (input.priority !== undefined) goal.priority = input.priority;
     if (input.notes !== undefined) goal.notes = input.notes;
