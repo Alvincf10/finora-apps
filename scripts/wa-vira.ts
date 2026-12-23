@@ -796,6 +796,10 @@ async function handleMessage(
   );
 }
 
+function orionOwnsOutbound() {
+  return (process.env.FINORA_WA_GATEWAY ?? "").trim().toLowerCase() === "orion";
+}
+
 async function flushOutbound(
   userId: string,
   sock: WASocket,
@@ -804,6 +808,7 @@ async function flushOutbound(
 ) {
   // Never flush while QR/connecting — sendMessage crashes without sock.user
   // and used to mark real alerts as failed permanently.
+  if (orionOwnsOutbound()) return;
   if (!isWaSocketReadyToSend(sock)) return;
 
   const pending = await mods.WhatsAppOutbound.find({
@@ -860,6 +865,7 @@ async function flushOutbound(
 }
 
 async function maybeEnqueueWeeklyReports(mods: AppModules) {
+  if (orionOwnsOutbound()) return;
   if (!mods.isWeeklyReportCronWindow()) return;
   const weekKey = mods.weeklyReportWeekKey();
   const sessions = await mods.WhatsAppSession.find({
@@ -888,6 +894,7 @@ async function maybeEnqueueWeeklyReports(mods: AppModules) {
 }
 
 async function maybeEnqueueFixedCostReminders(mods: AppModules) {
+  if (orionOwnsOutbound()) return;
   if (!mods.isFixedCostReminderCronWindow()) return;
   const dayKey = mods.fixedCostReminderDayKey();
   const sessions = await mods.WhatsAppSession.find({

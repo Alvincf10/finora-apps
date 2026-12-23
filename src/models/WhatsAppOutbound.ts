@@ -26,6 +26,8 @@ const WhatsAppOutboundSchema = new Schema(
     },
     error: { type: String, default: null },
     sentAt: { type: Date, default: null },
+    /** Set while ORION is sending; stale claims can be retried. */
+    claimedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
@@ -53,10 +55,12 @@ const existingKind = models.WhatsAppOutbound?.schema.path("kind") as
   | { options?: { enum?: string[] } }
   | undefined;
 const existingDedupe = models.WhatsAppOutbound?.schema.path("dedupeKey");
+const existingClaimed = models.WhatsAppOutbound?.schema.path("claimedAt");
 if (
   models.WhatsAppOutbound &&
   (!(existingKind?.options?.enum ?? []).includes("CC_LIMIT_WARNING") ||
-    !existingDedupe)
+    !existingDedupe ||
+    !existingClaimed)
 ) {
   delete models.WhatsAppOutbound;
 }

@@ -33,6 +33,10 @@ describe("weekly report cron / week bounds", () => {
     // Sunday 20:00 WIB = 13:00 UTC
     const inWindow = new Date(Date.UTC(2026, 10, 8, 13, 0, 0)); // Sun
     expect(isWeeklyReportCronWindow(inWindow)).toBe(true);
+    const catchUp = new Date(Date.UTC(2026, 10, 8, 14, 30, 0)); // Sun 21:30 WIB
+    expect(isWeeklyReportCronWindow(catchUp)).toBe(true);
+    const before = new Date(Date.UTC(2026, 10, 8, 12, 59, 0)); // Sun 19:59 WIB
+    expect(isWeeklyReportCronWindow(before)).toBe(false);
     const monday = new Date(Date.UTC(2026, 10, 9, 13, 0, 0));
     expect(isWeeklyReportCronWindow(monday)).toBe(false);
   });

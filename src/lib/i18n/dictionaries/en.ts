@@ -1324,10 +1324,10 @@ export const en = {
       "Vira is active (prefix finora so it does not clash with OpenClaw). Example: finora makan 50rb · finora total pengeluaran · finora report minggu. Type finora help in WA for the full list.",
     weeklyReport: "Auto-send Weekly Report",
     weeklyReportHint:
-      "Every Sunday 20:00 Asia/Jakarta (before the new week), Vira sends an overspend summary and next-week tips to the allowed sender.",
+      "Every Sunday 20:00 Asia/Jakarta (before the new week), an overspend summary and next-week tips go to the allowed sender.",
     fixedCostReminder: "Auto-send fixed-cost due reminder",
     fixedCostReminderHint:
-      "Every day at 08:00 Asia/Jakarta, Vira reminds unpaid fixed costs due that day (combined into one message).",
+      "Every day at 08:00 Asia/Jakarta, unpaid fixed costs due that day are reminded in one message.",
     defaultAccount: "Default account",
     selectAccount: "— select account —",
     allowedSender: "Allowed sender number (required)",

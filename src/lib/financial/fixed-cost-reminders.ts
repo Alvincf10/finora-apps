@@ -112,10 +112,13 @@ function formatTotalsLine(items: FixedCostDueItem[]): string {
   return `Total: ${parts.join(" · ")}`;
 }
 
-/** True during 08:00–08:04 Asia/Jakarta — morning H-0 reminder window. */
+/**
+ * From 08:00 Asia/Jakarta until midnight — H-0 reminder with same-day catch-up.
+ * lastFixedCostReminderDayKey keeps it once per Jakarta day.
+ */
 export function isFixedCostReminderCronWindow(now = new Date()): boolean {
   const p = jakartaParts(now);
-  return p.hour === 8 && p.minute < 5;
+  return p.hour >= 8;
 }
 
 /** Dedup key: Jakarta calendar day YYYY-MM-DD. */

@@ -78,10 +78,13 @@ const multi: FixedCostDueItem[] = [
   assert.equal(isFixedCostReminderCronWindow(at0804), true);
 
   const at0805 = new Date(Date.UTC(2026, 9, 27, 1, 5, 0));
-  assert.equal(isFixedCostReminderCronWindow(at0805), false);
+  assert.equal(isFixedCostReminderCronWindow(at0805), true);
 
   const at0900 = new Date(Date.UTC(2026, 9, 27, 2, 0, 0));
-  assert.equal(isFixedCostReminderCronWindow(at0900), false);
+  assert.equal(isFixedCostReminderCronWindow(at0900), true);
+
+  const at0759 = new Date(Date.UTC(2026, 9, 27, 0, 59, 0));
+  assert.equal(isFixedCostReminderCronWindow(at0759), false);
 }
 
 console.log("ok — fixed-cost reminder tests passed");

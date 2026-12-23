@@ -1339,10 +1339,10 @@ export const id: Dictionary = {
       "Vira aktif (prefix finora supaya tidak bentrok OpenClaw). Contoh: finora makan 50rb · finora total pengeluaran · finora report minggu. Ketik finora help di WA untuk daftar lengkap.",
     weeklyReport: "Kirim Weekly Report otomatis",
     weeklyReportHint:
-      "Setiap Minggu 20:00 WIB (sebelum minggu baru), Vira mengirim ringkasan over + saran minggu depan ke nomor pengirim diizinkan.",
+      "Setiap Minggu 20:00 WIB (sebelum minggu baru), ringkasan over + saran minggu depan dikirim ke nomor pengirim diizinkan.",
     fixedCostReminder: "Kirim reminder tagihan fixed cost otomatis",
     fixedCostReminderHint:
-      "Setiap hari 08:00 WIB, Vira mengingatkan fixed cost yang jatuh tempo hari itu dan belum dibayar (digabung 1 pesan).",
+      "Setiap hari 08:00 WIB, pengingat fixed cost yang jatuh tempo hari itu dan belum dibayar dikirim dalam 1 pesan.",
     defaultAccount: "Rekening default",
     selectAccount: "— pilih rekening —",
     allowedSender: "Nomor pengirim diizinkan (wajib)",

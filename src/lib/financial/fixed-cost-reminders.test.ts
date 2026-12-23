@@ -28,11 +28,13 @@ describe("formatFixedCostDueWaText", () => {
 });
 
 describe("isFixedCostReminderCronWindow", () => {
-  it("is true 08:00–08:04 WIB", () => {
+  it("is true from 08:00 WIB through the rest of the Jakarta day", () => {
     const inWindow = new Date("2026-11-09T01:02:00.000Z");
     expect(isFixedCostReminderCronWindow(inWindow)).toBe(true);
-    const outWindow = new Date("2026-11-09T01:10:00.000Z");
-    expect(isFixedCostReminderCronWindow(outWindow)).toBe(false);
+    const catchUp = new Date("2026-11-09T02:10:00.000Z");
+    expect(isFixedCostReminderCronWindow(catchUp)).toBe(true);
+    const before = new Date("2026-11-09T00:59:00.000Z");
+    expect(isFixedCostReminderCronWindow(before)).toBe(false);
   });
 });
 

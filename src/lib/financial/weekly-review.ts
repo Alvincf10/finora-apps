@@ -874,10 +874,13 @@ export function parseWeeklyReportQuery(text: string): boolean {
   return false;
 }
 
-/** True during Sunday 20:00–20:04 Asia/Jakarta — wrap-up before the new week (dedupe via week key). */
+/**
+ * Sunday from 20:00 Asia/Jakarta until midnight — wrap-up before the new week.
+ * Catch-up after 20:00 is safe because lastWeeklyReportWeekKey dedupes.
+ */
 export function isWeeklyReportCronWindow(now = new Date()): boolean {
   const p = jakartaParts(now);
-  return p.weekday === 0 && p.hour === 20 && p.minute < 5;
+  return p.weekday === 0 && p.hour >= 20;
 }
 
 export function weeklyReportWeekKey(now = new Date()): string {

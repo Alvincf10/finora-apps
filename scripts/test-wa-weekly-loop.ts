@@ -122,13 +122,13 @@ function sampleReview(label = "19/10–25/10/2026"): WeeklyReview {
     "Pengeluaran: Rp 7.317.017 (vs minggu lalu +292%)\n\n" +
     "Over / waspada:\n• Debt Payment Rp 6.487.017 [wow]";
 
-  // Without echo-guard, strip + parse would treat this as a command:
+  // Parser now rejects multi-line bot bodies; echo-guard still blocks fromMe.
   const stripped = stripWaPrefix(buggy);
   assert.equal(stripped.ok, true, "old header matched Finora prefix (the bug)");
   assert.equal(
     parseWeeklyReportQuery(stripped.ok ? stripped.body : ""),
-    true,
-    "old header body matched weekly report query (the bug)"
+    false,
+    "multi-line report body must not parse as a weekly-report command"
   );
 
   // With echo-guard, it must be blocked:
