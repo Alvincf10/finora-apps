@@ -13,6 +13,7 @@ import {
   resolvePaydayTargetCycle,
 } from "@/lib/financial/pay-cycle-bounds";
 import { resolvePeriodBounds, type Period } from "@/lib/financial/summary";
+import { requestCached } from "@/lib/request-cache";
 import type { Currency } from "@/types";
 
 export {
@@ -214,6 +215,18 @@ export function monthlyDebtObligation(
 }
 
 export async function getDebtsDueInRange(
+  userId: string,
+  start: Date,
+  end: Date,
+  preferredCurrency: Currency = "IDR"
+): Promise<Omit<DebtsDueThisMonth, "period">> {
+  return requestCached(
+    `debts-due:${userId}:${start.getTime()}:${end.getTime()}:${preferredCurrency}`,
+    () => getDebtsDueInRangeUncached(userId, start, end, preferredCurrency)
+  );
+}
+
+async function getDebtsDueInRangeUncached(
   userId: string,
   start: Date,
   end: Date,

@@ -51,6 +51,8 @@ import type {
   WhatIfInput,
 } from "@/lib/financial/phase2-types";
 import type { Currency } from "@/types";
+import { requestCached } from "@/lib/request-cache";
+import { bucketByCycle } from "@/lib/financial/cycle-bucket";
 
 const TARGET_EMERGENCY_MONTHS = 3;
 const INCOME_CHANGE_THRESHOLD = 15;
@@ -86,39 +88,53 @@ export async function aggregateCategoryMonthly(
   }> = [];
 
   const paydayDay = await getUserPaydayDay(userId);
+  const windows = periods.map((period) => ({
+    period,
+    ...getPayCycleForPeriod(paydayDay, period),
+  }));
+  const rangeStart = windows.reduce(
+    (min, window) => (window.start < min ? window.start : min),
+    windows[0]?.start ?? new Date(0)
+  );
+  const rangeEnd = windows.reduce(
+    (max, window) => (window.end > max ? window.end : max),
+    windows[0]?.end ?? new Date(0)
+  );
 
-  for (const period of periods) {
-    const cycle = getPayCycleForPeriod(paydayDay, period);
-    const match: Record<string, unknown> = {
-      userId: new mongoose.Types.ObjectId(userId),
-      date: { $gte: cycle.start, $lte: cycle.end },
-      type: { $in: ["INCOME", "EXPENSE"] },
-    };
-    if (currency) match.currency = currency;
+  const match: Record<string, unknown> = {
+    userId: new mongoose.Types.ObjectId(userId),
+    date: { $gte: rangeStart, $lte: rangeEnd },
+    type: { $in: ["INCOME", "EXPENSE"] },
+  };
+  if (currency) match.currency = currency;
 
-    const rows = await Transaction.aggregate([
-      { $match: match },
-      {
-        $group: {
-          _id: { type: "$type", categoryId: "$categoryId" },
-          total: { $sum: "$amount" },
-        },
-      },
-    ]);
+  const txs =
+    windows.length === 0
+      ? []
+      : await Transaction.find(match)
+          .select("date type categoryId amount")
+          .lean();
+  const buckets = bucketByCycle(txs, windows);
 
+  for (let i = 0; i < windows.length; i++) {
     const byCategory = new Map<string, number>();
     let income = 0;
     let expense = 0;
-    for (const row of rows) {
-      if (row._id.type === "INCOME") {
-        income += row.total;
+    for (const tx of buckets[i] ?? []) {
+      if (tx.type === "INCOME") {
+        income += tx.amount;
       } else {
-        expense += row.total;
-        const cid = row._id.categoryId?.toString() ?? "uncategorized";
-        byCategory.set(cid, (byCategory.get(cid) ?? 0) + row.total);
+        expense += tx.amount;
+        const cid = tx.categoryId?.toString() ?? "uncategorized";
+        byCategory.set(cid, (byCategory.get(cid) ?? 0) + tx.amount);
       }
     }
-    results.push({ period, byCategory, income, expense });
+    results.push({
+      period: windows[i]!.period,
+      byCategory,
+      income,
+      expense,
+    });
   }
 
   return results;
@@ -153,11 +169,27 @@ export async function buildCategorySpendingSeries(
   current: Period,
   historyMonths = 3
 ) {
+  return requestCached(
+    `cat-spend:${userId}:${current.year}:${current.month}:${historyMonths}`,
+    () => buildCategorySpendingSeriesUncached(userId, current, historyMonths)
+  );
+}
+
+async function buildCategorySpendingSeriesUncached(
+  userId: string,
+  current: Period,
+  historyMonths = 3
+) {
   const history = completedHistoryPeriods(current, historyMonths);
   const allPeriods = [...history, current];
   const aggregates = await aggregateCategoryMonthly(userId, allPeriods);
   const categories = await resolveCategories(userId);
-  const currentAgg = aggregates[aggregates.length - 1];
+  const currentAgg = aggregates[aggregates.length - 1] ?? {
+    period: current,
+    byCategory: new Map<string, number>(),
+    income: 0,
+    expense: 0,
+  };
   const historyAggs = aggregates.slice(0, -1);
 
   // Prefer user's most common currency among accounts
@@ -196,6 +228,13 @@ export async function buildCategorySpendingSeries(
 }
 
 export async function getFinancialProfile(userId: string, current: Period) {
+  return requestCached(
+    `fin-profile:${userId}:${current.year}:${current.month}`,
+    () => getFinancialProfileUncached(userId, current)
+  );
+}
+
+async function getFinancialProfileUncached(userId: string, current: Period) {
   const data = await buildCategorySpendingSeries(userId, current, 3);
   const avgIncome = Math.round(meanPositive(data.incomeHistory));
   const avgExpense = Math.round(meanPositive(data.expenseHistory));
@@ -274,6 +313,17 @@ function stdStable(values: number[]): boolean {
 }
 
 export async function getSpendingAnalytics(
+  userId: string,
+  current: Period,
+  historyMonths = 6
+) {
+  return requestCached(
+    `spend-analytics:${userId}:${current.year}:${current.month}:${historyMonths}`,
+    () => getSpendingAnalyticsUncached(userId, current, historyMonths)
+  );
+}
+
+async function getSpendingAnalyticsUncached(
   userId: string,
   current: Period,
   historyMonths = 6

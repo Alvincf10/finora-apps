@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/session";
 import { savePaydayAllocationSchema } from "@/lib/validations";
 import { PaydayAllocation } from "@/models/PaydayAllocation";
 import { User } from "@/models/User";
+import { runWithRequestCache } from "@/lib/request-cache";
 
 function parseTarget(
   raw: string | null
@@ -17,6 +18,7 @@ function parseTarget(
 }
 
 export async function GET(request: Request) {
+  return runWithRequestCache(async () => {
   try {
     const { userId } = await requireUser();
     const url = new URL(request.url);
@@ -31,6 +33,7 @@ export async function GET(request: Request) {
   } catch (error) {
     return handleError(error);
   }
+  });
 }
 
 export async function POST(request: Request) {

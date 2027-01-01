@@ -650,6 +650,7 @@ export default function DashboardPage() {
   const { t, intlLocale } = useI18n();
   const greetingName = useDashboardGreetingName();
   const [showDetails, setShowDetails] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
 
   const {
     data: core,
@@ -660,16 +661,17 @@ export default function DashboardPage() {
     Partial<DashboardData>
   >(core ? "/api/dashboard?scope=extras" : null);
 
+  const phase2Ready = Boolean(core) && isMobile && showDetails;
   const { data: insightsPayload } = useApi<{
     insights: Array<{ title: string }>;
-  }>(core ? "/api/insights" : null, { shouldRetryOnError: false });
+  }>(phase2Ready ? "/api/insights" : null, { shouldRetryOnError: false });
   const { data: analyticsPayload } = useApi<{
     spending: Array<{
       categoryName: string;
       percentageChange: number;
       trend: string;
     }>;
-  }>(core ? "/api/analytics" : null, { shouldRetryOnError: false });
+  }>(phase2Ready ? "/api/analytics" : null, { shouldRetryOnError: false });
 
   const data = useMemo(() => {
     if (!core) return null;
@@ -694,7 +696,11 @@ export default function DashboardPage() {
   useEffect(() => {
     // Desktop always shows the full dashboard; mobile starts compact.
     const mq = window.matchMedia("(min-width: 768px)");
-    const sync = () => setShowDetails(mq.matches);
+    const sync = () => {
+      const desktop = mq.matches;
+      setShowDetails(desktop);
+      setIsMobile(!desktop);
+    };
     sync();
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);

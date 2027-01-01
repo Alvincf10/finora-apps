@@ -28,6 +28,9 @@ const DebtPaymentSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
+DebtPaymentSchema.index({ userId: 1, date: -1 });
+DebtPaymentSchema.index({ userId: 1, debtId: 1, date: -1 });
+
 export type DebtPaymentDocument = InferSchemaType<typeof DebtPaymentSchema> & {
   _id: mongoose.Types.ObjectId;
 };

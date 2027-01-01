@@ -9,6 +9,7 @@ import {
   getSpendingAnalytics,
 } from "@/lib/financial/phase2-service";
 import { getFinancialSummary } from "@/lib/financial/summary";
+import { requestCached } from "@/lib/request-cache";
 import { formatMoney } from "@/lib/money";
 import type { Period } from "@/lib/financial/phase2-types";
 import type { Currency, DebtKind } from "@/types";
@@ -243,6 +244,18 @@ export async function ensureStarterCashGoal(
 }
 
 export async function evaluateWealthLadder(
+  userId: string,
+  period: Period,
+  prefs?: { educationGoalApplicability?: GoalApplicability }
+): Promise<WealthLadderResult> {
+  const prefKey = prefs?.educationGoalApplicability ?? "stored";
+  return requestCached(
+    `wealth-ladder:${userId}:${period.year}:${period.month}:${prefKey}`,
+    () => evaluateWealthLadderUncached(userId, period, prefs)
+  );
+}
+
+async function evaluateWealthLadderUncached(
   userId: string,
   period: Period,
   prefs?: { educationGoalApplicability?: GoalApplicability }

@@ -3,16 +3,19 @@ import { requireUser } from "@/lib/session";
 import { createDebtSchema } from "@/lib/validations";
 import { syncLinkedCreditStatementDebts } from "@/lib/financial/sync-credit-statement-debts";
 import { Debt } from "@/models/Debt";
+import { runWithRequestCache } from "@/lib/request-cache";
 
 export async function GET() {
-  try {
-    const { userId } = await requireUser();
-    await syncLinkedCreditStatementDebts(userId);
-    const debts = await Debt.find({ userId }).sort({ createdAt: -1 });
-    return ok(debts);
-  } catch (error) {
-    return handleError(error);
-  }
+  return runWithRequestCache(async () => {
+    try {
+      const { userId } = await requireUser();
+      await syncLinkedCreditStatementDebts(userId);
+      const debts = await Debt.find({ userId }).sort({ createdAt: -1 });
+      return ok(debts);
+    } catch (error) {
+      return handleError(error);
+    }
+  });
 }
 
 export async function POST(request: Request) {

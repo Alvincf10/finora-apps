@@ -1,12 +1,13 @@
 import { User } from "@/models/User";
 import { Account } from "@/models/Account";
-import { Transaction } from "@/models/Transaction";
 import { Debt } from "@/models/Debt";
 import { SavingsGoal } from "@/models/SavingsGoal";
 import {
+  loadPeriodTransactions,
   resolvePeriodBounds,
   type Period,
 } from "@/lib/financial/summary";
+import { requestCached } from "@/lib/request-cache";
 import {
   computeFinancialSummaryMetrics,
   hasOtherCurrencies,
@@ -54,16 +55,28 @@ export async function getFinancialHealth(
   period: Period,
   opts?: { essentialMonthlyExpenses?: number | null }
 ): Promise<FinancialHealthSnapshot> {
+  const essentialsKey =
+    opts?.essentialMonthlyExpenses == null
+      ? "na"
+      : String(opts.essentialMonthlyExpenses);
+  return requestCached(
+    `fin-health:${userId}:${period.year}:${period.month}:${essentialsKey}`,
+    () => getFinancialHealthUncached(userId, period, opts)
+  );
+}
+
+async function getFinancialHealthUncached(
+  userId: string,
+  period: Period,
+  opts?: { essentialMonthlyExpenses?: number | null }
+): Promise<FinancialHealthSnapshot> {
   const { start, end, label } = await resolvePeriodBounds(userId, period);
 
   const [user, accounts, transactions, debts, emergencyGoals] =
     await Promise.all([
       User.findById(userId).select("baseCurrency").lean(),
       Account.find({ userId, isActive: true }).lean(),
-      Transaction.find({
-        userId,
-        date: { $gte: start, $lte: end },
-      }).lean(),
+      loadPeriodTransactions(userId, start, end),
       Debt.find({ userId, status: "ACTIVE" }).lean(),
       SavingsGoal.find({
         userId,

@@ -25,4 +25,28 @@ describe("requestCached", () => {
     expect(second).toBe("x");
     expect(factory).toHaveBeenCalledTimes(2);
   });
+
+  it("reuses a one-shot thenable instead of executing it twice", async () => {
+    let executions = 0;
+    const thenable = {
+      then(resolve: (value: string) => void, reject?: (reason: unknown) => void) {
+        executions += 1;
+        if (executions > 1) {
+          reject?.(new Error("Query was already executed"));
+          return;
+        }
+        resolve("ok");
+      },
+    };
+
+    const result = await runWithRequestCache(async () => {
+      const [a, b] = await Promise.all([
+        requestCached("thenable", () => thenable as unknown as Promise<string>),
+        requestCached("thenable", () => thenable as unknown as Promise<string>),
+      ]);
+      return { a, b, executions };
+    });
+
+    expect(result).toEqual({ a: "ok", b: "ok", executions: 1 });
+  });
 });

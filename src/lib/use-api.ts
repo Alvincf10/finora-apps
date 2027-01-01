@@ -2,10 +2,6 @@
 
 import useSWR, { mutate, preload, type SWRConfiguration } from "swr";
 import { api } from "@/lib/client-api";
-import {
-  getPayCycleBounds,
-  toDateInputValue,
-} from "@/lib/financial/pay-cycle-bounds";
 
 const defaultConfig: SWRConfiguration = {
   revalidateOnFocus: false,
@@ -39,29 +35,16 @@ export function invalidateApi(path?: string) {
   return mutate(() => true, undefined, { revalidate: true });
 }
 
+/** Paths warmed on shell mount. Heavy planning APIs load when their tab opens. */
+export const PRIMARY_TAB_PREFETCH_PATHS = [
+  "/api/dashboard?scope=core",
+  "/api/action-center",
+  "/api/transactions?limit=50&skip=0",
+] as const;
+
 /** Warm bottom-tab destinations after shell mounts. */
 export function prefetchPrimaryTabs() {
-  void prefetchApi("/api/dashboard?scope=core");
-  void prefetchApi("/api/action-center");
-  void prefetchApi("/api/transactions?limit=50&skip=0");
-  void api("/api/accounts");
-  void api("/api/categories");
-  void api("/api/goals");
-  void api("/api/debts");
-  void api("/api/debts/simulate");
-  void api("/api/payday-allocation");
-  void api("/api/insights");
-  void api<{ paydayDay?: number }>("/api/settings")
-    .then((settings) => {
-      const paydayDay = settings.paydayDay ?? 25;
-      const cycle = getPayCycleBounds(paydayDay);
-      const params = new URLSearchParams({
-        from: toDateInputValue(cycle.start),
-        to: toDateInputValue(cycle.end),
-        limit: "50",
-        skip: "0",
-      });
-      return api(`/api/transactions?${params.toString()}`);
-    })
-    .catch(() => undefined);
+  for (const path of PRIMARY_TAB_PREFETCH_PATHS) {
+    void prefetchApi(path);
+  }
 }

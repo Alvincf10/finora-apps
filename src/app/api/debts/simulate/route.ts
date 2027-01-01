@@ -22,6 +22,7 @@ import {
 import { syncLinkedCreditStatementDebts } from "@/lib/financial/sync-credit-statement-debts";
 import type { Currency } from "@/types";
 import { z } from "zod";
+import { runWithRequestCache } from "@/lib/request-cache";
 
 const bodySchema = z.object({
   monthlyBudget: z.number().int().min(0),
@@ -30,6 +31,7 @@ const bodySchema = z.object({
 });
 
 export async function GET() {
+  return runWithRequestCache(async () => {
   try {
     const { userId } = await requireUser();
     await syncLinkedCreditStatementDebts(userId);
@@ -173,6 +175,7 @@ export async function GET() {
   } catch (error) {
     return handleError(error);
   }
+  });
 }
 
 export async function POST(request: Request) {

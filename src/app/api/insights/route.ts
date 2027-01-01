@@ -11,9 +11,11 @@ import {
   getUserPaydayDay,
 } from "@/lib/financial/pay-cycle";
 import { FinancialRecommendation } from "@/models/FinancialRecommendation";
+import { runWithRequestCache } from "@/lib/request-cache";
 import { z } from "zod";
 
 export async function GET(request: Request) {
+  return runWithRequestCache(async () => {
   try {
     const { userId } = await requireUser();
     const { searchParams } = new URL(request.url);
@@ -48,6 +50,7 @@ export async function GET(request: Request) {
   } catch (error) {
     return handleError(error);
   }
+  });
 }
 
 const patchSchema = z.object({

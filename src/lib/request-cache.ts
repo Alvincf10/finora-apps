@@ -21,7 +21,8 @@ export function requestCached<T>(
   if (!store) return factory();
   const hit = store.get(key);
   if (hit) return hit as Promise<T>;
-  const promise = factory();
+  // Wrap thenables (e.g. Mongoose Query) so a cached hit can be awaited twice.
+  const promise = Promise.resolve().then(factory);
   store.set(key, promise);
   return promise;
 }

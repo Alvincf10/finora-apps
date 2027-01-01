@@ -41,6 +41,8 @@ TransactionSchema.index({ userId: 1, accountId: 1, date: -1 });
 TransactionSchema.index({ userId: 1, categoryId: 1, date: -1 });
 TransactionSchema.index({ userId: 1, type: 1, date: -1 });
 TransactionSchema.index({ transferId: 1 });
+TransactionSchema.index({ accountId: 1, date: -1 });
+TransactionSchema.index({ userId: 1, goalId: 1, type: 1 });
 
 export type TransactionDocument = InferSchemaType<typeof TransactionSchema> & {
   _id: mongoose.Types.ObjectId;

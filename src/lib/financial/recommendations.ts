@@ -9,6 +9,7 @@ import {
   type Period,
 } from "@/lib/financial/summary";
 import type { RecommendationSeverity, RecommendationType } from "@/types";
+import { requestCached } from "@/lib/request-cache";
 
 export interface Recommendation {
   type: RecommendationType;
@@ -23,6 +24,16 @@ export interface Recommendation {
 }
 
 export async function generateRecommendations(
+  userId: string,
+  period: Period
+): Promise<Recommendation[]> {
+  return requestCached(
+    `recommendations:${userId}:${period.year}:${period.month}`,
+    () => generateRecommendationsUncached(userId, period)
+  );
+}
+
+async function generateRecommendationsUncached(
   userId: string,
   period: Period
 ): Promise<Recommendation[]> {
@@ -119,18 +130,20 @@ async function detectSpendingIncreases(
   userId: string,
   period: Period
 ): Promise<Recommendation[]> {
-  const current = await getExpenseBreakdown(userId, period);
-  const averages = new Map<string, number>();
-
-  for (let i = 1; i <= 3; i++) {
-    const date = subMonths(
-      new Date(period.year, period.month - 1, 1),
-      i
-    );
-    const past = await getExpenseBreakdown(userId, {
+  const pastPeriods = [1, 2, 3].map((i) => {
+    const date = subMonths(new Date(period.year, period.month - 1, 1), i);
+    return {
       year: date.getFullYear(),
       month: date.getMonth() + 1,
-    });
+    };
+  });
+  const [current, ...pastBreakdowns] = await Promise.all([
+    getExpenseBreakdown(userId, period),
+    ...pastPeriods.map((pastPeriod) => getExpenseBreakdown(userId, pastPeriod)),
+  ]);
+  const averages = new Map<string, number>();
+
+  for (const past of pastBreakdowns) {
     for (const row of past) {
       averages.set(
         row.categoryId,
@@ -143,27 +156,37 @@ async function detectSpendingIncreases(
     averages.set(categoryId, total / 3);
   }
 
-  const results: Recommendation[] = [];
-  for (const row of current) {
+  const increased = current.filter((row) => {
     const avg = averages.get(row.categoryId) ?? 0;
-    if (avg > 0 && row.amount > avg * 1.2) {
-      const category = await Category.findById(row.categoryId).lean();
-      results.push({
-        type: "CATEGORY_SPENDING_INCREASE",
-        severity: "INFO",
-        title: `${category?.name ?? row.name} spending up`,
-        message: `${category?.name ?? row.name} spending is more than 20% above the 3-month average.`,
-        relatedCategoryId: row.categoryId,
-        metadata: {
-          current: row.amount,
-          average: Math.round(avg),
-        },
-        period,
-      });
-    }
-  }
+    return avg > 0 && row.amount > avg * 1.2;
+  });
+  const categoryIds = increased
+    .map((row) => row.categoryId)
+    .filter((id) => id !== "uncategorized");
+  const categories =
+    categoryIds.length > 0
+      ? await Category.find({ _id: { $in: categoryIds } }).lean()
+      : [];
+  const nameMap = new Map(
+    categories.map((category) => [category._id.toString(), category.name])
+  );
 
-  return results;
+  return increased.map((row) => {
+    const avg = averages.get(row.categoryId) ?? 0;
+    const name = nameMap.get(row.categoryId) ?? row.name;
+    return {
+      type: "CATEGORY_SPENDING_INCREASE" as const,
+      severity: "INFO" as const,
+      title: `${name} spending up`,
+      message: `${name} spending is more than 20% above the 3-month average.`,
+      relatedCategoryId: row.categoryId,
+      metadata: {
+        current: row.amount,
+        average: Math.round(avg),
+      },
+      period,
+    };
+  });
 }
 
 export async function buildFinancialContext(userId: string, period: Period) {

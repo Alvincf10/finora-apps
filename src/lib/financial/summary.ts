@@ -20,6 +20,7 @@ import {
 import type { Currency } from "@/types";
 import type { MetricQualityFlag } from "@/lib/financial/metrics/types";
 import { requestCached } from "@/lib/request-cache";
+import { bucketByCycle } from "@/lib/financial/cycle-bucket";
 
 export interface Period {
   year: number;
@@ -38,6 +39,22 @@ export function getPeriodBounds(period: Period, paydayDay = 25) {
 export async function resolvePeriodBounds(userId: string, period: Period) {
   const paydayDay = await getUserPaydayDay(userId);
   return getPeriodBounds(period, paydayDay);
+}
+
+/** Shared cycle ledger load so summary + health do not re-query the same window. */
+export async function loadPeriodTransactions(
+  userId: string,
+  start: Date,
+  end: Date
+) {
+  return requestCached(
+    `period-txs:${userId}:${start.getTime()}:${end.getTime()}`,
+    async () =>
+      Transaction.find({
+        userId,
+        date: { $gte: start, $lte: end },
+      }).lean()
+  );
 }
 
 export type FinancialSummary = {
@@ -79,10 +96,7 @@ async function getFinancialSummaryUncached(
   const [user, accounts, transactions, debts] = await Promise.all([
     User.findById(userId).select("baseCurrency").lean(),
     Account.find({ userId, isActive: true }).lean(),
-    Transaction.find({
-      userId,
-      date: { $gte: start, $lte: end },
-    }).lean(),
+    loadPeriodTransactions(userId, start, end),
     Debt.find({ userId, status: "ACTIVE" }).lean(),
   ]);
 
@@ -128,6 +142,13 @@ async function getFinancialSummaryUncached(
 }
 
 export async function getExpenseBreakdown(userId: string, period: Period) {
+  return requestCached(
+    `expense-breakdown:${userId}:${period.year}:${period.month}`,
+    () => getExpenseBreakdownUncached(userId, period)
+  );
+}
+
+async function getExpenseBreakdownUncached(userId: string, period: Period) {
   const { start, end } = await resolvePeriodBounds(userId, period);
   const [user, accounts] = await Promise.all([
     User.findById(userId).select("baseCurrency").lean(),
@@ -258,35 +279,43 @@ async function getCashFlowSeriesUncached(
 
   const current =
     endPeriod ?? (periodFromDate(paydayDay, new Date()) as Period);
-  const series = [];
-
+  const windows = [];
   for (let i = cycles - 1; i >= 0; i--) {
     const period = shiftPeriodRef(current as PeriodRef, i);
-    const { start, end, label } = getPeriodBounds(period, paydayDay);
-    const txs = await Transaction.find({
-      userId,
-      currency,
-      date: { $gte: start, $lte: end },
-      type: { $in: ["INCOME", "EXPENSE"] },
-    }).lean();
+    const bounds = getPeriodBounds(period, paydayDay);
+    windows.push({ period, ...bounds });
+  }
 
+  const rangeStart = windows[0]?.start;
+  const rangeEnd = windows[windows.length - 1]?.end;
+  const txs =
+    rangeStart && rangeEnd
+      ? await Transaction.find({
+          userId,
+          currency,
+          date: { $gte: rangeStart, $lte: rangeEnd },
+          type: { $in: ["INCOME", "EXPENSE"] },
+        })
+          .select("type amount date")
+          .lean()
+      : [];
+  const buckets = bucketByCycle(txs, windows);
+
+  return windows.map((window, idx) => {
     let income = 0;
     let expense = 0;
-    for (const tx of txs) {
+    for (const tx of buckets[idx] ?? []) {
       if (tx.type === "INCOME") income += tx.amount;
       if (tx.type === "EXPENSE") expense += tx.amount;
     }
-
-    series.push({
-      label,
-      year: period.year,
-      month: period.month,
+    return {
+      label: window.label,
+      year: window.period.year,
+      month: window.period.month,
       income,
       expense,
       net: income - expense,
       currency,
-    });
-  }
-
-  return series;
+    };
+  });
 }
