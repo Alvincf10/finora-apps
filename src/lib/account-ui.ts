@@ -32,8 +32,8 @@ const BANK_LOGOS: Array<{ match: RegExp; logo: string }> = [
   { match: /\bbni\b/i, logo: "/brands/bni.png" },
   { match: /\bbri\b/i, logo: "/brands/bri.png" },
   { match: /mandiri/i, logo: "/brands/mandiri.png" },
-  { match: /mastercard|tiket\.?com/i, logo: "/brands/mastercard.png" },
-  { match: /\bvisa\b/i, logo: "/brands/visa.png" },
+  { match: /mastercard|tiket\.?com/i, logo: "/brands/mastercard.svg" },
+  { match: /\bvisa\b/i, logo: "/brands/visa.svg" },
 ];
 
 export function resolveAccountVisual(
@@ -70,7 +70,7 @@ export function resolveAccountVisual(
       icon: CreditCard,
       bg: "bg-destructive/15",
       fg: "text-destructive",
-      logo: logo ?? "/brands/mastercard.png",
+      logo,
     };
   }
   return {

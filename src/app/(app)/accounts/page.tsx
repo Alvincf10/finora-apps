@@ -550,7 +550,7 @@ export default function AccountsPage() {
           {t("accounts.empty")}
         </div>
       ) : (
-        <section className="finora-surface overflow-hidden">
+        <section className="finora-surface overflow-visible">
           <ul>
             {visible.map((a) => {
               const visual = resolveAccountVisual(a.name, a.type);
@@ -563,7 +563,7 @@ export default function AccountsPage() {
                 <li
                   key={a._id}
                   className={cn(
-                    "flex items-center gap-3 border-b border-border/50 px-4 py-3.5 last:border-0",
+                    "flex items-start gap-3 border-b border-border/50 px-4 py-3.5 last:border-0 sm:items-center",
                     !a.isActive && "opacity-70"
                   )}
                 >
@@ -580,45 +580,56 @@ export default function AccountsPage() {
                         alt=""
                         width={40}
                         height={40}
-                        className="object-contain"
+                        className="size-9 object-contain"
+                        unoptimized
                       />
                     ) : (
                       <Icon className="size-5" />
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate font-medium">{a.name}</p>
-                      <Badge
-                        variant={a.isActive ? "secondary" : "outline"}
-                        className="text-[10px]"
-                      >
-                        {a.isActive
-                          ? t("common.active")
-                          : t("common.archived")}
-                      </Badge>
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-medium leading-snug break-words">
+                          {a.name}
+                        </p>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant={a.isActive ? "secondary" : "outline"}
+                            className="text-[10px]"
+                          >
+                            {a.isActive
+                              ? t("common.active")
+                              : t("common.archived")}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {typeLabel(a.type)} · {a.currency}
+                          </span>
+                          {isCreditCard(a.type) && a.debitMode ? (
+                            <span className="text-xs text-muted-foreground">
+                              {t("accounts.debitModeShort")}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        {isCreditCard(a.type) ? (
+                          <p className="text-[10px] font-medium text-muted-foreground">
+                            {t("accounts.outstanding")}
+                          </p>
+                        ) : null}
+                        <p
+                          className={cn(
+                            "whitespace-nowrap text-sm font-semibold tabular-nums",
+                            isCreditCard(a.type) && "text-destructive"
+                          )}
+                        >
+                          {formatMoney(a.currentBalance, a.currency, intlLocale)}
+                        </p>
+                      </div>
                     </div>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
-                      {typeLabel(a.type)} · {a.currency}
-                      {isCreditCard(a.type) && a.debitMode
-                        ? ` · ${t("accounts.debitModeShort")}`
-                        : ""}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p
-                      className={cn(
-                        "text-sm font-semibold tabular-nums",
-                        isCreditCard(a.type) && "text-destructive"
-                      )}
-                    >
-                      {isCreditCard(a.type)
-                        ? t("accounts.outstanding")
-                        : null}{" "}
-                      {formatMoney(a.currentBalance, a.currency, intlLocale)}
-                    </p>
                     {isCreditCard(a.type) ? (
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      <p className="mt-1.5 text-[11px] leading-snug text-muted-foreground">
                         {t("accounts.creditLimit")}:{" "}
                         {formatMoney(
                           a.creditLimit ?? 0,
@@ -653,7 +664,7 @@ export default function AccountsPage() {
                       <Pencil className="size-4" />
                     </Button>
                   </div>
-                  <div className="relative shrink-0">
+                  <div className="relative shrink-0 self-center">
                     <Button
                       type="button"
                       variant="ghost"
@@ -667,7 +678,7 @@ export default function AccountsPage() {
                       <MoreHorizontal className="size-4" />
                     </Button>
                     {menuId === a._id ? (
-                      <div className="absolute right-0 z-20 mt-1 min-w-[9rem] overflow-hidden rounded-xl border border-border bg-[#0f1915] py-1 shadow-xl">
+                      <div className="absolute right-0 bottom-full z-40 mb-1 min-w-[9rem] overflow-hidden rounded-xl border border-border bg-[#0f1915] py-1 shadow-xl sm:top-full sm:bottom-auto sm:mt-1 sm:mb-0">
                         <Link
                           href={`/transactions?accountId=${a._id}`}
                           className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted/40 sm:hidden"

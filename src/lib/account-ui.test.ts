@@ -91,4 +91,14 @@ describe("countByType / sortAccounts / visuals", () => {
       "/brands/bca.png"
     );
   });
+
+  it("uses the credit-card icon unless the name matches a brand logo", () => {
+    expect(resolveAccountVisual("Credit card", "CREDIT_CARD").logo).toBeUndefined();
+    expect(resolveAccountVisual("Visa Platinum", "CREDIT_CARD").logo).toBe(
+      "/brands/visa.svg"
+    );
+    expect(resolveAccountVisual("Mastercard Gold", "CREDIT_CARD").logo).toBe(
+      "/brands/mastercard.svg"
+    );
+  });
 });
