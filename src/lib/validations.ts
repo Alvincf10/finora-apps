@@ -276,6 +276,7 @@ export const aiExplainSchema = z.object({
     "roadmap",
     "general_summary",
     "decision_advisor",
+    "purchase_check",
   ]),
   contextRef: z
     .object({
@@ -294,6 +295,9 @@ export const aiExplainSchema = z.object({
           "ROADMAP_FOCUS",
         ])
         .optional(),
+      purchaseName: z.string().min(1).max(80).optional(),
+      purchaseAmount: z.number().int().positive().optional(),
+      purchaseWhenMonths: z.union([z.literal(0), z.literal(1), z.literal(3)]).optional(),
     })
     .optional(),
 });

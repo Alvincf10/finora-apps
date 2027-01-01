@@ -1038,7 +1038,62 @@ export const id: Dictionary = {
   simulator: {
     title: "Coba Skenario",
     subtitle:
-      "Bandingkan pilihan keuangan dengan kondisi sekarang — tanpa mengubah data asli.",
+      "Bilang mau beli apa. Finora memproyeksikan masuk akal atau tidak dari pola kas beberapa siklus terakhir — tanpa mengubah data asli.",
+    purchaseTitle: "Boleh beli ini?",
+    purchaseDesc:
+      "Isi barang, harga, dan kapan mau beli. Finora memakai beberapa siklus terakhir plus uang siap pakai.",
+    itemName: "Mau beli apa?",
+    itemNamePlaceholder: "contoh: laptop",
+    itemPrice: "Harga",
+    whenLabel: "Kapan?",
+    whenNow: "Siklus ini",
+    whenNext: "Siklus depan",
+    whenThree: "3 siklus lagi",
+    checkPurchase: "Cek proyeksi",
+    needItem: "Isi nama barang dan harga dulu.",
+    verdictSafe: "Masuk akal",
+    verdictTight: "Bisa, tapi ketat",
+    verdictRisky: "Berisiko untuk sekarang",
+    verdictInsufficient: "Data belum cukup",
+    verdictSafeDesc:
+      "Setelah beli, kas proyeksi masih menutup sekitar {months} bulan kebutuhan pokok.",
+    verdictTightDesc:
+      "Kas masih positif, tapi cadangan menipis. Pertimbangkan tunda atau turunkan harga.",
+    verdictRiskyDesc:
+      "Kas proyeksi bisa minus. Beli sekarang berisiko mengganggu tagihan dan cadangan.",
+    verdictInsufficientDesc:
+      "Catat pemasukan, pengeluaran, atau saldo rekening dulu agar Finora bisa memproyeksikan.",
+    basedOnHistory: "Berdasarkan {count} siklus selesai",
+    basedOnCurrent: "Pakai siklus berjalan karena riwayat terakhir masih kosong",
+    avgIncome: "Rata-rata pemasukan",
+    avgExpense: "Rata-rata pengeluaran",
+    monthlySpare: "Rata-rata sisa / siklus",
+    liquidNow: "Uang siap pakai",
+    projectedLiquid: "Kas proyeksi sebelum beli",
+    cashAfter: "Kas setelah beli",
+    coverageAfter: "Cakupan kebutuhan pokok setelahnya",
+    suggestedWait: "Saran tunda: {count} siklus agar cadangan tetap aman",
+    suggestedWaitNow: "Cadangan masih aman jika dibeli pada waktu ini",
+    cannotWait: "Menunda tidak membantu selama sisa kas nol atau minus",
+    reasonHistoryUsed: "Memakai siklus selesai yang baru-baru ini.",
+    reasonHistoryFallback: "Riwayat terakhir kosong, jadi memakai siklus berjalan.",
+    reasonHistoryThin: "Siklus selesai yang tersedia kurang dari 3.",
+    reasonCashNegative: "Kas proyeksi setelah beli menjadi minus.",
+    reasonBelowBuffer: "Kas masih positif, tapi di bawah cadangan 3 bulan kebutuhan pokok.",
+    reasonBufferKept: "Cadangan kebutuhan pokok tetap utuh setelah beli.",
+    reasonSpareNegative: "Rata-rata pengeluaran lebih besar dari rata-rata pemasukan.",
+    reasonWaitHelps: "Menunda bisa mengumpulkan kas sebelum membeli.",
+    reasonWaitNoHelp: "Menunda tidak menambah kas pada laju sisa saat ini.",
+    reasonEssentialsUnknown: "Kebutuhan pokok bulanan belum diketahui, jadi cek cadangan terbatas.",
+    reasonReadOnly: "Cek ini tidak mengubah transaksi atau saldo.",
+    purchaseExplainerTitle: "Jelaskan cek belanja ini",
+    purchaseExplainerDesc:
+      "AI menjelaskan hasil engine Finora. Tidak mengubah ledger.",
+    purchaseExplainQuestion:
+      "Berdasarkan proyeksi ini, apakah pembelian ini masuk akal, dan apa yang perlu saya jaga?",
+    advancedToggle: "Mode skenario lanjutan",
+    advancedHint:
+      "Override manual untuk pemasukan, pengeluaran, utang, dan tabungan. Tetap hanya baca.",
     run: "Jalankan simulasi",
     inputs: "Isian skenario",
     inputsDesc:

@@ -52,4 +52,18 @@ describe("AI explain schema + context types", () => {
     expect(parsed.contextType).toBe("decision_advisor");
     expect(parsed.contextRef?.decisionPreference).toBe("LIQUIDITY");
   });
+
+  it("accepts purchase_check intent in contextRef", () => {
+    const parsed = aiExplainSchema.parse({
+      question: "Apakah pembelian ini masuk akal?",
+      contextType: "purchase_check",
+      contextRef: {
+        purchaseName: "Laptop",
+        purchaseAmount: 8_000_000,
+        purchaseWhenMonths: 0,
+      },
+    });
+    expect(parsed.contextType).toBe("purchase_check");
+    expect(parsed.contextRef?.purchaseAmount).toBe(8_000_000);
+  });
 });

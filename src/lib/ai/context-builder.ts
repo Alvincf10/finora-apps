@@ -4,6 +4,8 @@ import {
   compareUserScenarios,
   getScenario,
 } from "@/lib/financial/decision/scenario-service";
+import { isPurchaseWhenMonths } from "@/lib/financial/decision/purchase-check";
+import { runPurchaseCheck } from "@/lib/financial/decision/purchase-check-service";
 import { getHorizonCashFlowForecast } from "@/lib/financial/forecast/cash-flow-forecast-service";
 import { getFinancialHealth } from "@/lib/financial/metrics/financial-health";
 import { getUserPaydayDay, periodFromDate } from "@/lib/financial/pay-cycle";
@@ -25,6 +27,7 @@ export const AI_CONTEXT_TYPES = [
   "roadmap",
   "general_summary",
   "decision_advisor",
+  "purchase_check",
 ] as const;
 
 export type AIContextType = (typeof AI_CONTEXT_TYPES)[number];
@@ -38,6 +41,10 @@ export type AIContextRef = {
   month?: number;
   /** Override stored User.decisionPreference for this request only. */
   decisionPreference?: string;
+  /** Purchase-check intent; engine re-runs server-side. */
+  purchaseName?: string;
+  purchaseAmount?: number;
+  purchaseWhenMonths?: number;
 };
 
 export type AIExplainContext = {
@@ -548,6 +555,71 @@ export async function buildAIExplainContext(
               })),
             },
             scenarioCompare,
+          },
+        },
+      };
+    }
+
+    case "purchase_check": {
+      const name = contextRef?.purchaseName?.trim() ?? "";
+      const amount = contextRef?.purchaseAmount;
+      const whenMonths = contextRef?.purchaseWhenMonths;
+      if (
+        !name ||
+        amount == null ||
+        !Number.isInteger(amount) ||
+        amount <= 0 ||
+        whenMonths == null ||
+        !isPurchaseWhenMonths(whenMonths)
+      ) {
+        throw new AIError(
+          "INSUFFICIENT_CONTEXT",
+          "Isi nama barang, harga, dan waktu beli terlebih dahulu.",
+          400
+        );
+      }
+
+      const check = await runPurchaseCheck(userId, period, {
+        itemName: name,
+        amount,
+        whenMonths,
+      });
+      if (check.verdict === "INSUFFICIENT_DATA") {
+        dataLimitations.push("purchase_check_insufficient_data");
+      }
+      if (check.snapshot.usedCurrentPeriodFallback) {
+        dataLimitations.push("purchase_check_history_fallback_current_period");
+      } else if (check.snapshot.historyMonthsUsed < 3) {
+        dataLimitations.push("purchase_check_history_thin");
+      }
+
+      return {
+        currency: check.snapshot.currency,
+        period: {
+          year: period.year,
+          month: period.month,
+        },
+        contextType,
+        dataLimitations,
+        payload: {
+          purchaseCheck: {
+            itemName: check.itemName,
+            amount: check.amount,
+            whenMonths: check.whenMonths,
+            verdict: check.verdict,
+            monthlySpare: check.monthlySpare,
+            liquidNow: check.liquidNow,
+            projectedLiquid: check.projectedLiquid,
+            cashAfter: check.cashAfter,
+            bufferAmount: check.bufferAmount,
+            bufferMonths: check.bufferMonths,
+            coverageMonthsAfter: check.coverageMonthsAfter,
+            suggestedWaitMonths: check.suggestedWaitMonths,
+            reasons: check.reasons,
+            assumptions: check.assumptions,
+            snapshot: check.snapshot,
+            rulesVersion: check.rulesVersion,
+            mutatesLedger: check.mutatesLedger,
           },
         },
       };

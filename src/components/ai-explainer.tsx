@@ -23,7 +23,8 @@ export type AiExplainerContextType =
   | "action_center"
   | "roadmap"
   | "general_summary"
-  | "decision_advisor";
+  | "decision_advisor"
+  | "purchase_check";
 
 type Props = {
   contextType: AiExplainerContextType;
@@ -34,6 +35,9 @@ type Props = {
     year?: number;
     month?: number;
     decisionPreference?: string;
+    purchaseName?: string;
+    purchaseAmount?: number;
+    purchaseWhenMonths?: 0 | 1 | 3;
   };
   /** Prefill question; user can edit before submit */
   defaultQuestion?: string;

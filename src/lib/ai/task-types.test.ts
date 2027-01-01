@@ -10,6 +10,7 @@ describe("taskTypeFromContext", () => {
     expect(taskTypeFromContext("roadmap")).toBe("financial_explainer");
     expect(taskTypeFromContext("scenario")).toBe("financial_reasoning");
     expect(taskTypeFromContext("decision_advisor")).toBe("financial_reasoning");
+    expect(taskTypeFromContext("purchase_check")).toBe("financial_reasoning");
     expect(taskTypeFromContext("action_center")).toBe("action_advisor");
     expect(taskTypeFromContext("general_summary")).toBe("general_explainer");
   });

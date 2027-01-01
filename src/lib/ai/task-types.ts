@@ -31,6 +31,7 @@ export function taskTypeFromContext(
       return "financial_explainer";
     case "scenario":
     case "decision_advisor":
+    case "purchase_check":
       return "financial_reasoning";
     case "action_center":
       return "action_advisor";
